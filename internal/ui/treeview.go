@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -10,19 +11,62 @@ import (
 	"surge-ide/internal/input"
 )
 
+type IconSet struct {
+	DirClosed string
+	DirOpen   string
+	File      string
+}
+
+type LabelStyle struct {
+	DirColor  tcell.Color
+	FileColor tcell.Color
+}
+
 // FileTree is a thin wrapper around tview.TreeView with lazy expand.
 // It implements input.LocalHandler for local key processing.
 type FileTree struct {
 	View   *tview.TreeView
 	Root   *tview.TreeNode
 	OnOpen func(path string, isDir bool) // called on Enter on a node
+	Icons  IconSet
+	Style  LabelStyle
+	ShowLines bool
+}
+
+func (ft *FileTree) ApplyOptions() {
+	ft.View.SetGraphics(ft.ShowLines)
+}
+
+// Renders node text with icon + color, based on type/expanded state.
+func (ft *FileTree) renderNodeText(name string, fullPath string, isDir bool, expanded bool) string {
+	switch {
+	case isDir && expanded:
+		return tview.Escape(fmt.Sprintf("%s %s", ft.Icons.DirOpen, name))
+	case isDir:
+		return tview.Escape(fmt.Sprintf("%s %s", ft.Icons.DirClosed, name))
+	}
+	return tview.Escape(fmt.Sprintf("%s %s", ft.Icons.File, name))
 }
 
 func NewFileTree(startDir string) *FileTree {
 	rootNode := tview.NewTreeNode(startDir).SetReference(startDir).SetExpanded(true)
 	tv := tview.NewTreeView().SetRoot(rootNode).SetCurrentNode(rootNode)
 
-	ft := &FileTree{View: tv, Root: rootNode}
+	ft := &FileTree{
+		View: tv,
+		Root: rootNode,
+		Icons: IconSet{ // todo read from yaml
+			DirClosed: "📁",
+			DirOpen: "📂",
+			File: "📄",
+		},
+		Style: LabelStyle{
+			DirColor: tcell.ColorLightBlue,
+			FileColor: tcell.ColorWhite,
+		},
+		ShowLines: true,
+	}
+	ft.ApplyOptions()
 
 	// Initial populate.
 	ft.populate(rootNode)
@@ -40,6 +84,8 @@ func NewFileTree(startDir string) *FileTree {
 		}
 		if info.IsDir() {
 			n.SetExpanded(!n.IsExpanded())
+			name := filepath.Base(path)
+    		n.SetText(ft.renderNodeText(name, path, true, n.IsExpanded()))
 			if n.IsExpanded() && len(n.GetChildren()) == 0 {
 				ft.populate(n)
 			}
@@ -70,13 +116,15 @@ func (ft *FileTree) populate(parent *tview.TreeNode) {
 
 	for _, e := range entries {
 		childPath := filepath.Join(dirPath, e.Name())
-		child := tview.NewTreeNode(e.Name()).SetReference(childPath)
-		if e.IsDir() {
-			child.SetColor(tcell.ColorLightBlue)
-			child.SetSelectable(true)
-			// Children populated on expand
+		isDir := e.IsDir()
+
+		label := ft.renderNodeText(e.Name(), childPath, isDir, false)
+		child := tview.NewTreeNode(label).SetReference(childPath).SetSelectable(true)
+
+		if isDir {
+			child.SetColor(ft.Style.DirColor)
 		} else {
-			child.SetSelectable(true)
+			child.SetColor(ft.Style.FileColor)
 		}
 		parent.AddChild(child)
 	}

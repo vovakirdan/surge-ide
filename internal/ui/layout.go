@@ -13,7 +13,7 @@ type RootLayout struct {
 func NewRootLayout(left tview.Primitive, right tview.Primitive) *RootLayout {
 	status := tview.NewTextView().
 		SetDynamicColors(true).
-		SetText("[gray]mini-ide-go — Ctrl+B: Tree, Ctrl+E: Editor, Ctrl+Q: Quit")
+		SetText("[gray]surge-ide — Ctrl+B: Tree, Ctrl+E: Editor, Ctrl+Q: Quit")
 
 	// Right pane can later be: tabs on top + editor view below.
 	rightPane := tview.NewFlex().SetDirection(tview.FlexRow).
