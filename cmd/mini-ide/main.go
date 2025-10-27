@@ -2,6 +2,7 @@ package main
 
 import (
 	"surge-ide/internal/app"
+	"surge-ide/internal/config"
 	"surge-ide/internal/logging"
 )
 
@@ -9,7 +10,12 @@ func main() {
 	// Structured logging with zerolog
 	lg := logging.New()
 
-	a, err := app.NewApp(lg)
+	// load config
+	cfg, cfgPath, err := config.LoadOrCreate("")
+	if err != nil { lg.WithError(err).Fatal("Failed to load config") }
+	lg.Info("using config: " + cfgPath)
+
+	a, err := app.NewApp(lg, cfg)
 	if err != nil {
 		lg.WithError(err).Fatal("Failed to initialize app")
 	}

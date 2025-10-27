@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"surge-ide/internal/config"
 	"surge-ide/internal/input"
 	"surge-ide/internal/logging"
 	"surge-ide/internal/ui"
@@ -20,9 +21,10 @@ type App struct {
 	editor *ui.EditorView
 	router *input.Router
 	logger logging.Logger
+	cfg    *config.Config
 }
 
-func NewApp(lg logging.Logger) (*App, error) {
+func NewApp(lg logging.Logger, cfg *config.Config) (*App, error) {
 	tv := tview.NewApplication()
 
 	// Left: file tree rooted at current working directory.
@@ -39,6 +41,13 @@ func NewApp(lg logging.Logger) (*App, error) {
 	ed := NewEditor()
 
 	layout := ui.NewRootLayout(wrapLeft(tree), ed.View, lastFolder, " Editor ")
+	if cfg.Layout.Borders {
+        layout.EnableBorders(true)
+    }
+    layout.SetLeftWidth(cfg.Layout.LeftWidth)
+	if !cfg.Layout.RightOn {
+        layout.ToggleRight()
+    }
 
 	r := input.NewRouter()
 	a := &App{
@@ -48,6 +57,7 @@ func NewApp(lg logging.Logger) (*App, error) {
 		editor: ed,
 		router: r,
 		logger: lg,
+		cfg:    cfg,
 	}
 
 	// Wire open from tree → (later) open buffer in editor; for now just status.
@@ -115,3 +125,16 @@ func wrapLeft(tree *ui.FileTree) *tview.Flex {
 func NewEditor() *ui.EditorView {
 	return ui.NewEditorView()
 }
+
+func (a *App) applySettings(cfg *config.Config) {
+    // save file
+    // NOTE: сохраним туда же (a уже знает путь cfgPath, можешь хранить его в App)
+    // затем hot-apply layout changes:
+    a.layout.EnableBorders(cfg.Layout.Borders)
+    a.layout.SetLeftWidth(cfg.Layout.LeftWidth)
+    if !cfg.Layout.RightOn {
+        a.layout.ToggleRight()
+    }
+    a.layout.SetStatus("[green]Settings applied")
+}
+

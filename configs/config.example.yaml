@@ -1,0 +1,17 @@
+version: 1
+
+ui:
+  theme: "default"
+  show_status: true
+
+layout:
+  left_width: 32
+  borders: true
+  right_on: false
+
+keybindings:
+  focus_tree: "Ctrl+b"
+  focus_editor: "Ctrl+e"
+  toggle_right: "F2"
+  left_grow: "Alt+="
+  left_shrink: "Alt+-"
