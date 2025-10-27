@@ -2,6 +2,7 @@ package app
 
 import (
 	"os"
+	"path/filepath"
 
 	"surge-ide/internal/input"
 	"surge-ide/internal/logging"
@@ -28,10 +29,16 @@ func NewApp(lg logging.Logger) (*App, error) {
 	cwd, _ := os.Getwd()
 	tree := ui.NewFileTree(cwd)
 
+	// Extract only the last folder name from cwd for title
+	lastFolder := cwd
+	if base := filepath.Base(cwd); base != "." && base != "/" && base != "" {
+		lastFolder = base
+	}
+
 	// Right: editor placeholder.
 	ed := NewEditor()
 
-	layout := ui.NewRootLayout(wrapLeft(tree), ed.View)
+	layout := ui.NewRootLayout(wrapLeft(tree), ed.View, lastFolder, " Editor ")
 
 	r := input.NewRouter()
 	a := &App{
