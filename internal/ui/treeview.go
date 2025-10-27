@@ -132,7 +132,10 @@ func (ft *FileTree) populate(parent *tview.TreeNode) {
 		isDir := e.IsDir()
 
 		label := ft.renderNodeText(e.Name(), childPath, isDir, false)
-		child := tview.NewTreeNode(label).SetReference(childPath).SetSelectable(true)
+		child := tview.NewTreeNode(label).
+			SetReference(childPath).
+			SetSelectable(true).
+			SetExpanded(false) // start collapsed; expand explicitly on demand
 
 		if isDir {
 			child.SetColor(ft.Style.DirColor)
