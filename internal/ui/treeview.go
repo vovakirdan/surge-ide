@@ -83,14 +83,24 @@ func NewFileTree(startDir string) *FileTree {
 			return
 		}
 		if info.IsDir() {
-			n.SetExpanded(!n.IsExpanded())
-			name := filepath.Base(path)
-    		n.SetText(ft.renderNodeText(name, path, true, n.IsExpanded()))
-			if n.IsExpanded() && len(n.GetChildren()) == 0 {
+			if n.IsExpanded() {
+				// collapse
+				n.SetExpanded(false)
+				name := filepath.Base(path)
+				n.SetText(ft.renderNodeText(name, path, true, false))
+				return
+			}
+			// expand: populate FIRST, then expand (fixes “first click does nothing”)
+			if len(n.GetChildren()) == 0 {
 				ft.populate(n)
 			}
+			n.SetExpanded(true)
+			name := filepath.Base(path)
+			n.SetText(ft.renderNodeText(name, path, true, true))
 			return
 		}
+	
+		// file
 		if ft.OnOpen != nil {
 			ft.OnOpen(path, false)
 		}
@@ -133,30 +143,48 @@ func (ft *FileTree) populate(parent *tview.TreeNode) {
 // HandleKey implements input.LocalHandler.
 // Here we consume only a couple of keys as an example.
 func (ft *FileTree) HandleKey(ev *tcell.EventKey) bool {
-	switch ev.Key() {
-	case tcell.KeyEnter:
-		// Delegate to the SelectedFunc (acts as "open"/"toggle").
-		if cur := ft.View.GetCurrentNode(); cur != nil {
-			ft.View.GetSelectedFunc()(cur)
-			return true
-		}
-	case tcell.KeyLeft:
-		if cur := ft.View.GetCurrentNode(); cur != nil && cur.IsExpanded() {
-			cur.SetExpanded(false)
-			return true
-		}
-	case tcell.KeyRight:
-		if cur := ft.View.GetCurrentNode(); cur != nil {
-			if !cur.IsExpanded() {
-				cur.SetExpanded(true)
-				if len(cur.GetChildren()) == 0 {
-					ft.populate(cur)
-				}
-			}
-			return true
-		}
-	}
-	return false
+    switch ev.Key() {
+    case tcell.KeyEnter, tcell.KeyRune:
+        if ev.Key() == tcell.KeyRune && ev.Rune() != ' ' {
+            break
+        }
+        if cur := ft.View.GetCurrentNode(); cur != nil {
+            // вызываем SelectedFunc напрямую, чтобы поведение было единым
+            if sel := ft.View.GetSelectedFunc(); sel != nil {
+                sel(cur)
+                return true
+            }
+        }
+        return false
+
+    case tcell.KeyLeft:
+        if cur := ft.View.GetCurrentNode(); cur != nil && cur.IsExpanded() {
+            cur.SetExpanded(false)
+            // обновим иконку
+            if ref := cur.GetReference(); ref != nil {
+                name := filepath.Base(ref.(string))
+                cur.SetText(ft.renderNodeText(name, ref.(string), true, false))
+            }
+            return true
+        }
+
+    case tcell.KeyRight:
+        if cur := ft.View.GetCurrentNode(); cur != nil {
+            if !cur.IsExpanded() {
+                if ref := cur.GetReference(); ref != nil {
+                    // populate BEFORE expand (на случай “первого клика”)
+                    if len(cur.GetChildren()) == 0 {
+                        ft.populate(cur)
+                    }
+                    cur.SetExpanded(true)
+                    name := filepath.Base(ref.(string))
+                    cur.SetText(ft.renderNodeText(name, ref.(string), true, true))
+                }
+            }
+            return true
+        }
+    }
+    return false
 }
 
 // Ensure it satisfies the interface at compile time (optional).

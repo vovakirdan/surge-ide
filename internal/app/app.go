@@ -65,6 +65,13 @@ func NewApp(lg logging.Logger) (*App, error) {
 			a.router.Focused = input.FocusEditor
 			a.tv.SetFocus(ed.View)
 			a.layout.SetStatus("[white]Focus → Editor")
+		case "toggle_right":
+			a.layout.ToggleRight()
+			a.layout.SetStatus("[white]Toggle editor pane")
+		case "left_shrink":
+			a.layout.ShrinkLeft(2)
+		case "left_grow":
+			a.layout.GrowLeft(2)
 		}
 	}
 
