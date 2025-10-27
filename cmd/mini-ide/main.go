@@ -12,10 +12,12 @@ func main() {
 
 	// load config
 	cfg, cfgPath, err := config.LoadOrCreate("")
-	if err != nil { lg.WithError(err).Fatal("Failed to load config") }
+	if err != nil {
+		lg.WithError(err).Fatal("Failed to load config")
+	}
 	lg.Info("using config: " + cfgPath)
 
-	a, err := app.NewApp(lg, cfg)
+	a, err := app.NewApp(lg, cfg, cfgPath)
 	if err != nil {
 		lg.WithError(err).Fatal("Failed to initialize app")
 	}

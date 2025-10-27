@@ -7,14 +7,15 @@ import (
 // RootLayout composes left tree + right editor + status bar.
 type RootLayout struct {
 	Root      *tview.Flex
-	Main      *tview.Flex     // left + gutter + right
+	Main      *tview.Flex // left + gutter + right
 	LeftPane  *tview.Flex
 	RightPane *tview.Flex
 	Status    *tview.TextView
 
-	leftWidth int    // fixed width in cells
+	leftWidth     int // fixed width in cells
 	prevLeftWidth int
-	rightOn   bool   // editor visible?
+	rightOn       bool // editor visible?
+	statusOn      bool
 }
 
 const (
@@ -40,10 +41,10 @@ func NewRootLayout(left tview.Primitive, right tview.Primitive, leftTitle, right
 	} else {
 		rightPane.SetBorder(true).SetTitle(" Editor ")
 	}
-	
+
 	main := tview.NewFlex().
-		AddItem(leftBox, leftWidthDefault, 0, true).  // fixed width
-		AddItem(rightPane, 0, 1, false) // grows
+		AddItem(leftBox, leftWidthDefault, 0, true). // fixed width
+		AddItem(rightPane, 0, 1, false)              // grows
 
 	root := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(main, 0, 1, true).
@@ -52,7 +53,7 @@ func NewRootLayout(left tview.Primitive, right tview.Primitive, leftTitle, right
 	return &RootLayout{
 		Root: root, Main: main, LeftPane: leftBox,
 		RightPane: rightPane, Status: status,
-		leftWidth: leftWidthDefault, prevLeftWidth: leftWidthDefault, rightOn: true,
+		leftWidth: leftWidthDefault, prevLeftWidth: leftWidthDefault, rightOn: true, statusOn: true,
 	}
 }
 
@@ -63,7 +64,9 @@ func (r *RootLayout) SetStatus(text string) {
 }
 
 func (r *RootLayout) SetLeftWidth(n int) {
-	if n < 0 { n = 0 }
+	if n < 0 {
+		n = 0
+	}
 	r.leftWidth = n
 	r.rebuild()
 }
@@ -77,11 +80,22 @@ func (r *RootLayout) ToggleRight() {
 		r.prevLeftWidth = r.leftWidth
 	} else {
 		if r.prevLeftWidth <= 0 {
-            r.prevLeftWidth = leftWidthDefault
-        }
-        r.leftWidth = r.prevLeftWidth
+			r.prevLeftWidth = leftWidthDefault
+		}
+		r.leftWidth = r.prevLeftWidth
 	}
 	r.rebuild()
+}
+
+func (r *RootLayout) SetRightVisible(on bool) {
+	if r.rightOn == on {
+		return
+	}
+	r.ToggleRight()
+}
+
+func (r *RootLayout) RightVisible() bool {
+	return r.rightOn
 }
 
 func (r *RootLayout) rebuild() {
@@ -101,6 +115,18 @@ func (r *RootLayout) rebuild() {
 }
 
 func (r *RootLayout) EnableBorders(enabled bool) {
-    r.LeftPane.SetBorder(enabled).SetTitle(" Files ")
-    r.RightPane.SetBorder(enabled).SetTitle(" Editor ")
+	r.LeftPane.SetBorder(enabled)
+	r.RightPane.SetBorder(enabled)
+}
+
+func (r *RootLayout) ShowStatusBar(show bool) {
+	if r.statusOn == show {
+		return
+	}
+	r.statusOn = show
+	if show {
+		r.Root.AddItem(r.Status, 1, 0, false)
+	} else {
+		r.Root.RemoveItem(r.Status)
+	}
 }

@@ -43,18 +43,27 @@ func (r *Router) GlobalCapture(ev *tcell.EventKey) *tcell.EventKey {
 	// Global quits and focus switching.
 	switch {
 	case ev.Key() == tcell.KeyCtrlQ:
-		r.OnCommand("quit"); return nil
+		r.OnCommand("quit")
+		return nil
 	case ev.Key() == tcell.KeyCtrlB:
-		r.OnCommand("focus_tree"); return nil
+		r.OnCommand("focus_tree")
+		return nil
 	case ev.Key() == tcell.KeyCtrlE:
-		r.OnCommand("focus_editor"); return nil
+		r.OnCommand("focus_editor")
+		return nil
 	case ev.Key() == tcell.KeyF2:
-		r.OnCommand("toggle_right"); return nil
+		r.OnCommand("toggle_right")
+		return nil
+	case ev.Key() == tcell.KeyCtrlT:
+		r.OnCommand("open_settings")
+		return nil
 	// Alt+- shrink left; Alt+= grow left
 	case ev.Key() == tcell.KeyRune && ev.Modifiers()&tcell.ModAlt != 0 && ev.Rune() == '-':
-		r.OnCommand("left_shrink"); return nil
+		r.OnCommand("left_shrink")
+		return nil
 	case ev.Key() == tcell.KeyRune && ev.Modifiers()&tcell.ModAlt != 0 && (ev.Rune() == '=' || ev.Rune() == '+'):
-		r.OnCommand("left_grow"); return nil
+		r.OnCommand("left_grow")
+		return nil
 	}
 	return ev
 }

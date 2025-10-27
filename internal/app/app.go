@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -15,17 +16,21 @@ import (
 
 // App wires tview.Application, layout and input routing.
 type App struct {
-	tv     *tview.Application
-	layout *ui.RootLayout
-	tree   *ui.FileTree
-	editor *ui.EditorView
-	router *input.Router
-	logger logging.Logger
-	cfg    *config.Config
+	tv       *tview.Application
+	pages    *tview.Pages
+	layout   *ui.RootLayout
+	tree     *ui.FileTree
+	editor   *ui.EditorView
+	settings *ui.SettingsScreen
+	router   *input.Router
+	logger   logging.Logger
+	cfg      *config.Config
+	cfgPath  string
 }
 
-func NewApp(lg logging.Logger, cfg *config.Config) (*App, error) {
+func NewApp(lg logging.Logger, cfg *config.Config, cfgPath string) (*App, error) {
 	tv := tview.NewApplication()
+	pages := tview.NewPages()
 
 	// Left: file tree rooted at current working directory.
 	cwd, _ := os.Getwd()
@@ -40,25 +45,30 @@ func NewApp(lg logging.Logger, cfg *config.Config) (*App, error) {
 	// Right: editor placeholder.
 	ed := NewEditor()
 
-	layout := ui.NewRootLayout(wrapLeft(tree), ed.View, lastFolder, " Editor ")
-	if cfg.Layout.Borders {
-        layout.EnableBorders(true)
-    }
-    layout.SetLeftWidth(cfg.Layout.LeftWidth)
-	if !cfg.Layout.RightOn {
-        layout.ToggleRight()
-    }
+	layout := ui.NewRootLayout(wrapLeft(tree), ed.View, fmt.Sprintf(" %s ", lastFolder), " Editor ")
+	layout.EnableBorders(cfg.Layout.Borders)
+	layout.SetLeftWidth(cfg.Layout.LeftWidth)
+	layout.SetRightVisible(cfg.Layout.RightOn)
+	layout.ShowStatusBar(cfg.UI.ShowStatus)
 
 	r := input.NewRouter()
 	a := &App{
-		tv:     tv,
-		layout: layout,
-		tree:   tree,
-		editor: ed,
-		router: r,
-		logger: lg,
-		cfg:    cfg,
+		tv:      tv,
+		pages:   pages,
+		layout:  layout,
+		tree:    tree,
+		editor:  ed,
+		router:  r,
+		logger:  lg,
+		cfg:     cfg,
+		cfgPath: cfgPath,
 	}
+
+	settings := ui.NewSettingsScreen(cfg, a.applySettings)
+	settings.SetOnClose(func() {
+		a.showMainLayout()
+	})
+	a.settings = settings
 
 	// Wire open from tree → (later) open buffer in editor; for now just status.
 	tree.OnOpen = func(path string, isDir bool) {
@@ -89,6 +99,8 @@ func NewApp(lg logging.Logger, cfg *config.Config) (*App, error) {
 			a.layout.ShrinkLeft(2)
 		case "left_grow":
 			a.layout.GrowLeft(2)
+		case "open_settings":
+			a.showSettings()
 		}
 	}
 
@@ -102,13 +114,17 @@ func NewApp(lg logging.Logger, cfg *config.Config) (*App, error) {
 	tree.View.SetInputCapture(func(ev *tcell.EventKey) *tcell.EventKey { return r.LocalCapture(ev) })
 	ed.View.SetInputCapture(func(ev *tcell.EventKey) *tcell.EventKey { return r.LocalCapture(ev) })
 
+	pages.AddPage("main", layout.Primitive(), true, true)
+	pages.AddPage("settings", settings.Primitive(), true, false)
+
 	return a, nil
 }
 
 // Run mounts the layout and starts the event loop.
 func (a *App) Run() error {
 	a.router.Focused = input.FocusTree
-	a.tv.SetRoot(a.layout.Primitive(), true)
+	a.pages.SwitchToPage("main")
+	a.tv.SetRoot(a.pages, true)
 	a.tv.SetFocus(a.tree.View)
 	a.logger.Info("Application started successfully")
 	return a.tv.Run()
@@ -127,14 +143,32 @@ func NewEditor() *ui.EditorView {
 }
 
 func (a *App) applySettings(cfg *config.Config) {
-    // save file
-    // NOTE: сохраним туда же (a уже знает путь cfgPath, можешь хранить его в App)
-    // затем hot-apply layout changes:
-    a.layout.EnableBorders(cfg.Layout.Borders)
-    a.layout.SetLeftWidth(cfg.Layout.LeftWidth)
-    if !cfg.Layout.RightOn {
-        a.layout.ToggleRight()
-    }
-    a.layout.SetStatus("[green]Settings applied")
+	if cfg == nil {
+		return
+	}
+	*a.cfg = *cfg
+
+	if err := config.Save(a.cfgPath, a.cfg); err != nil {
+		a.logger.WithError(err).Error("failed to save config")
+		a.layout.SetStatus("[red]Failed to save settings")
+	} else {
+		a.layout.SetStatus("[green]Settings applied")
+	}
+
+	a.layout.EnableBorders(cfg.Layout.Borders)
+	a.layout.SetLeftWidth(cfg.Layout.LeftWidth)
+	a.layout.SetRightVisible(cfg.Layout.RightOn)
+	a.layout.ShowStatusBar(cfg.UI.ShowStatus)
 }
 
+func (a *App) showSettings() {
+	a.settings.Update(a.cfg)
+	a.pages.SwitchToPage("settings")
+	a.tv.SetFocus(a.settings.FocusTarget())
+}
+
+func (a *App) showMainLayout() {
+	a.pages.SwitchToPage("main")
+	a.router.Focused = input.FocusTree
+	a.tv.SetFocus(a.tree.View)
+}
