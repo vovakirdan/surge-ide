@@ -1,0 +1,115 @@
+package ui
+
+import (
+	"os"
+	"path/filepath"
+	"sort"
+
+	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
+	"surge-ide/internal/input"
+)
+
+// FileTree is a thin wrapper around tview.TreeView with lazy expand.
+// It implements input.LocalHandler for local key processing.
+type FileTree struct {
+	View   *tview.TreeView
+	Root   *tview.TreeNode
+	OnOpen func(path string, isDir bool) // called on Enter on a node
+}
+
+func NewFileTree(startDir string) *FileTree {
+	rootNode := tview.NewTreeNode(startDir).SetReference(startDir).SetExpanded(true)
+	tv := tview.NewTreeView().SetRoot(rootNode).SetCurrentNode(rootNode)
+
+	ft := &FileTree{View: tv, Root: rootNode}
+
+	// Initial populate.
+	ft.populate(rootNode)
+
+	// Mouse is optional; keyboard first. Local input capture set later by App.
+	tv.SetSelectedFunc(func(n *tview.TreeNode) {
+		ref := n.GetReference()
+		if ref == nil {
+			return
+		}
+		path := ref.(string)
+		info, err := os.Stat(path)
+		if err != nil {
+			return
+		}
+		if info.IsDir() {
+			n.SetExpanded(!n.IsExpanded())
+			if n.IsExpanded() && len(n.GetChildren()) == 0 {
+				ft.populate(n)
+			}
+			return
+		}
+		if ft.OnOpen != nil {
+			ft.OnOpen(path, false)
+		}
+	})
+
+	return ft
+}
+
+// populate lists directory content once (lazy) and appends child nodes.
+func (ft *FileTree) populate(parent *tview.TreeNode) {
+	dirPath := parent.GetReference().(string)
+	entries, err := os.ReadDir(dirPath)
+	if err != nil {
+		return
+	}
+	// Sort: dirs first, then files.
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].IsDir() != entries[j].IsDir() {
+			return entries[i].IsDir()
+		}
+		return entries[i].Name() < entries[j].Name()
+	})
+
+	for _, e := range entries {
+		childPath := filepath.Join(dirPath, e.Name())
+		child := tview.NewTreeNode(e.Name()).SetReference(childPath)
+		if e.IsDir() {
+			child.SetColor(tcell.ColorLightBlue)
+			child.SetSelectable(true)
+			// Children populated on expand
+		} else {
+			child.SetSelectable(true)
+		}
+		parent.AddChild(child)
+	}
+}
+
+// HandleKey implements input.LocalHandler.
+// Here we consume only a couple of keys as an example.
+func (ft *FileTree) HandleKey(ev *tcell.EventKey) bool {
+	switch ev.Key() {
+	case tcell.KeyEnter:
+		// Delegate to the SelectedFunc (acts as "open"/"toggle").
+		if cur := ft.View.GetCurrentNode(); cur != nil {
+			ft.View.GetSelectedFunc()(cur)
+			return true
+		}
+	case tcell.KeyLeft:
+		if cur := ft.View.GetCurrentNode(); cur != nil && cur.IsExpanded() {
+			cur.SetExpanded(false)
+			return true
+		}
+	case tcell.KeyRight:
+		if cur := ft.View.GetCurrentNode(); cur != nil {
+			if !cur.IsExpanded() {
+				cur.SetExpanded(true)
+				if len(cur.GetChildren()) == 0 {
+					ft.populate(cur)
+				}
+			}
+			return true
+		}
+	}
+	return false
+}
+
+// Ensure it satisfies the interface at compile time (optional).
+var _ input.LocalHandler = (*FileTree)(nil)

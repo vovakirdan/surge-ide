@@ -1,0 +1,103 @@
+package app
+
+import (
+	"os"
+
+	"surge-ide/internal/input"
+	"surge-ide/internal/logging"
+	"surge-ide/internal/ui"
+
+	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
+)
+
+// App wires tview.Application, layout and input routing.
+type App struct {
+	tv     *tview.Application
+	layout *ui.RootLayout
+	tree   *ui.FileTree
+	editor *ui.EditorView
+	router *input.Router
+	logger logging.Logger
+}
+
+func NewApp(lg logging.Logger) (*App, error) {
+	tv := tview.NewApplication()
+
+	// Left: file tree rooted at current working directory.
+	cwd, _ := os.Getwd()
+	tree := ui.NewFileTree(cwd)
+
+	// Right: editor placeholder.
+	ed := NewEditor()
+
+	layout := ui.NewRootLayout(wrapLeft(tree), ed.View)
+
+	r := input.NewRouter()
+	a := &App{
+		tv:     tv,
+		layout: layout,
+		tree:   tree,
+		editor: ed,
+		router: r,
+		logger: lg,
+	}
+
+	// Wire open from tree → (later) open buffer in editor; for now just status.
+	tree.OnOpen = func(path string, isDir bool) {
+		a.layout.SetStatus("[green]Open: " + path)
+	}
+
+	// Register local handlers.
+	r.Local[input.FocusTree] = tree
+	r.Local[input.FocusEditor] = ed
+
+	// Global commands (quit/focus switching).
+	r.OnCommand = func(cmd string) {
+		switch cmd {
+		case "quit":
+			a.tv.Stop()
+		case "focus_tree":
+			a.router.Focused = input.FocusTree
+			a.tv.SetFocus(tree.View)
+			a.layout.SetStatus("[white]Focus → Tree")
+		case "focus_editor":
+			a.router.Focused = input.FocusEditor
+			a.tv.SetFocus(ed.View)
+			a.layout.SetStatus("[white]Focus → Editor")
+		}
+	}
+
+	// Global input capture (first).
+	tv.SetInputCapture(func(ev *tcell.EventKey) *tcell.EventKey {
+		return r.GlobalCapture(ev)
+	})
+
+	// Local capture on the focused primitive (second).
+	// We attach the same hook to both panes; only the focused one will act.
+	tree.View.SetInputCapture(func(ev *tcell.EventKey) *tcell.EventKey { return r.LocalCapture(ev) })
+	ed.View.SetInputCapture(func(ev *tcell.EventKey) *tcell.EventKey { return r.LocalCapture(ev) })
+
+	return a, nil
+}
+
+// Run mounts the layout and starts the event loop.
+func (a *App) Run() error {
+	a.router.Focused = input.FocusTree
+	a.tv.SetRoot(a.layout.Primitive(), true)
+	a.tv.SetFocus(a.tree.View)
+	a.logger.Info("Application started successfully")
+	return a.tv.Run()
+}
+
+// ----- helpers for step 1 -----
+
+// wrapLeft packs the tree into a Flex to match RootLayout expectations.
+func wrapLeft(tree *ui.FileTree) *tview.Flex {
+	return tview.NewFlex().SetDirection(tview.FlexRow).
+		AddItem(tree.View, 0, 1, true)
+}
+
+func NewEditor() *ui.EditorView {
+	return ui.NewEditorView()
+}
