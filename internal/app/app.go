@@ -95,6 +95,8 @@ func NewApp(lg logging.Logger, cfg *config.Config, cfgPath string) (*App, error)
 			a.layout.ShrinkLeft(2)
 		case "left_grow":
 			a.layout.GrowLeft(2)
+		case "toggle_hidden":
+			a.toggleShowHidden()
 		case "open_settings":
 			a.showSettings()
 		}
@@ -165,4 +167,22 @@ func (a *App) showMainLayout() {
 	a.pages.SwitchToPage("main")
 	a.router.Focused = input.FocusTree
 	a.tv.SetFocus(a.tree.View)
+}
+
+func (a *App) toggleShowHidden() {
+	newState := !a.cfg.UI.ShowHidden
+	a.cfg.UI.ShowHidden = newState
+	a.tree.SetShowHidden(newState)
+
+	if err := config.Save(a.cfgPath, a.cfg); err != nil {
+		a.logger.WithError(err).Error("failed to save config")
+		a.layout.SetStatus("[red]Failed to save setting: show hidden")
+		return
+	}
+
+	stateLabel := "off"
+	if newState {
+		stateLabel = "on"
+	}
+	a.layout.SetStatus(fmt.Sprintf("[white]Show hidden: %s", stateLabel))
 }

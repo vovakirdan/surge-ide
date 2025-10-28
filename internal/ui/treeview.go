@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"surge-ide/internal/config"
 	"surge-ide/internal/input"
@@ -27,12 +28,13 @@ type LabelStyle struct {
 // FileTree is a thin wrapper around tview.TreeView with lazy expand.
 // It implements input.LocalHandler for local key processing.
 type FileTree struct {
-	View      *tview.TreeView
-	Root      *tview.TreeNode
-	OnOpen    func(path string, isDir bool) // called on Enter on a node
-	Icons     IconSet
-	Style     LabelStyle
-	ShowLines bool
+	View       *tview.TreeView
+	Root       *tview.TreeNode
+	OnOpen     func(path string, isDir bool) // called on Enter on a node
+	Icons      IconSet
+	Style      LabelStyle
+	ShowLines  bool
+	ShowHidden bool
 }
 
 func (ft *FileTree) ApplyOptions() {
@@ -75,12 +77,14 @@ func NewFileTree(startDir string, cfg *config.Config) *FileTree {
 			DirColor:  tcell.ColorLightBlue,
 			FileColor: tcell.ColorWhite,
 		},
-		ShowLines: true,
+		ShowLines:  true,
+		ShowHidden: cfg.UI.ShowHidden,
 	}
 	ft.ApplyOptions()
 
 	// Initial populate.
 	ft.populate(rootNode)
+	ft.updateIconsForNode(rootNode)
 
 	// Mouse is optional; keyboard first. Local input capture set later by App.
 	tv.SetSelectedFunc(func(n *tview.TreeNode) {
@@ -163,6 +167,9 @@ func (ft *FileTree) populate(parent *tview.TreeNode) {
 	})
 
 	for _, e := range entries {
+		if !ft.ShowHidden && strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
 		childPath := filepath.Join(dirPath, e.Name())
 		isDir := e.IsDir()
 
@@ -228,6 +235,54 @@ func (ft *FileTree) HandleKey(ev *tcell.EventKey) bool {
 	return false
 }
 
+func (ft *FileTree) findNodeByReference(node *tview.TreeNode, path string) *tview.TreeNode {
+	if node == nil {
+		return nil
+	}
+	if ref := node.GetReference(); ref != nil {
+		if p, ok := ref.(string); ok && p == path {
+			return node
+		}
+	}
+	for _, child := range node.GetChildren() {
+		if found := ft.findNodeByReference(child, path); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+func (ft *FileTree) reloadPreserveSelection() {
+	if ft.Root == nil {
+		return
+	}
+	var currentPath string
+	if cur := ft.View.GetCurrentNode(); cur != nil && cur.GetReference() != nil {
+		if p, ok := cur.GetReference().(string); ok {
+			currentPath = p
+		}
+	}
+	ft.Root.ClearChildren()
+	ft.populate(ft.Root)
+	ft.updateIconsForNode(ft.Root)
+	ft.Root.SetExpanded(true)
+	if currentPath != "" {
+		if node := ft.findNodeByReference(ft.Root, currentPath); node != nil {
+			ft.View.SetCurrentNode(node)
+		} else {
+			ft.View.SetCurrentNode(ft.Root)
+		}
+	}
+}
+
+func (ft *FileTree) SetShowHidden(show bool) {
+	if ft.ShowHidden == show {
+		return
+	}
+	ft.ShowHidden = show
+	ft.reloadPreserveSelection()
+}
+
 func (ft *FileTree) ApplyConfig(cfg *config.Config) {
 	if cfg == nil {
 		return
@@ -241,7 +296,13 @@ func (ft *FileTree) ApplyConfig(cfg *config.Config) {
 		DirOpen:   iconSet["dirOpen"],
 		File:      iconSet["file"],
 	}
-	ft.refreshIconsRecursive(ft.Root)
+	reload := ft.ShowHidden != cfg.UI.ShowHidden
+	ft.ShowHidden = cfg.UI.ShowHidden
+	if reload {
+		ft.reloadPreserveSelection()
+	} else {
+		ft.refreshIconsRecursive(ft.Root)
+	}
 }
 
 // Ensure it satisfies the interface at compile time (optional).

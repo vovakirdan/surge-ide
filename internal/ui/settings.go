@@ -85,6 +85,13 @@ func (s *SettingsScreen) build() {
 			s.cfg.UI.ShowStatus = checked
 		})
 
+	showHidden := tview.NewCheckbox().
+		SetLabel("Show Hidden").
+		SetChecked(s.cfg.UI.ShowHidden).
+		SetChangedFunc(func(checked bool) {
+			s.cfg.UI.ShowHidden = checked
+		})
+
 	leftWidth := tview.NewInputField().
 		SetLabel("Left Width").
 		SetText(fmt.Sprintf("%d", s.cfg.Layout.LeftWidth)).
@@ -111,6 +118,7 @@ func (s *SettingsScreen) build() {
 	s.form.AddFormItem(themeInput)
 	s.form.AddFormItem(directoryIconsInput)
 	s.form.AddFormItem(showStatus)
+	s.form.AddFormItem(showHidden)
 	s.form.AddFormItem(leftWidth)
 	s.form.AddFormItem(editorVisible)
 	s.form.AddButton("Apply", func() {

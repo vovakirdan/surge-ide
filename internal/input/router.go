@@ -54,6 +54,9 @@ func (r *Router) GlobalCapture(ev *tcell.EventKey) *tcell.EventKey {
 	case ev.Key() == tcell.KeyF2:
 		r.OnCommand("toggle_right")
 		return nil
+	case ev.Key() == tcell.KeyCtrlH:
+		r.OnCommand("toggle_hidden")
+		return nil
 	case ev.Key() == tcell.KeyCtrlT:
 		r.OnCommand("open_settings")
 		return nil
