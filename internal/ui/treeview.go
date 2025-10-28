@@ -28,13 +28,15 @@ type LabelStyle struct {
 // FileTree is a thin wrapper around tview.TreeView with lazy expand.
 // It implements input.LocalHandler for local key processing.
 type FileTree struct {
-	View       *tview.TreeView
-	Root       *tview.TreeNode
-	OnOpen     func(path string, isDir bool) // called on Enter on a node
-	Icons      IconSet
-	Style      LabelStyle
-	ShowLines  bool
-	ShowHidden bool
+	View           *tview.TreeView
+	Root           *tview.TreeNode
+	OnOpen         func(path string, isDir bool) // called on Enter on a node
+	OnCreateFile   func(targetDir string)
+	OnCreateFolder func(targetDir string)
+	Icons          IconSet
+	Style          LabelStyle
+	ShowLines      bool
+	ShowHidden     bool
 }
 
 func (ft *FileTree) ApplyOptions() {
@@ -209,7 +211,57 @@ func (ft *FileTree) HandleKey(ev *tcell.EventKey) bool {
 		ft.SetShowHidden(!ft.ShowHidden)
 		return true
 	}
+
+	if ev.Key() == tcell.KeyRune && (ev.Rune() == 'n' || ev.Rune() == 'N') {
+		if ev.Rune() == 'n' {
+			if ft.handleCreateCommand(ev.Modifiers()&tcell.ModShift != 0) {
+				return true
+			}
+		} else {
+			if ft.handleCreateCommand(ev.Modifiers()&tcell.ModShift != 0) {
+				return true
+			}
+		}
+	}
+
 	return false
+}
+
+func (ft *FileTree) handleCreateCommand(makeDir bool) bool {
+	targetDir := ft.currentDirForNewItem()
+	if targetDir == "" {
+		return true
+	}
+	if makeDir {
+		if ft.OnCreateFolder != nil {
+			ft.OnCreateFolder(targetDir)
+		}
+		return true
+	}
+	if ft.OnCreateFile != nil {
+		ft.OnCreateFile(targetDir)
+	}
+	return true
+}
+
+func (ft *FileTree) currentDirForNewItem() string {
+	cur := ft.View.GetCurrentNode()
+	if cur == nil {
+		return ""
+	}
+	ref := cur.GetReference()
+	path, ok := ref.(string)
+	if !ok || path == "" {
+		return ""
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return ""
+	}
+	if info.IsDir() {
+		return path
+	}
+	return filepath.Dir(path)
 }
 
 func (ft *FileTree) findNodeByReference(node *tview.TreeNode, path string) *tview.TreeNode {
@@ -257,6 +309,11 @@ func (ft *FileTree) SetShowHidden(show bool) {
 		return
 	}
 	ft.ShowHidden = show
+	ft.reloadPreserveSelection()
+}
+
+// Refresh repopulates the tree while preserving the current selection.
+func (ft *FileTree) Refresh() {
 	ft.reloadPreserveSelection()
 }
 
