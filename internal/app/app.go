@@ -89,6 +89,9 @@ func NewApp(lg logging.Logger, cfg *config.Config, cfgPath string) (*App, error)
 			a.tv.SetFocus(tree.View)
 			a.layout.SetStatusWithTimeout("[white]Focus → Tree", statusFlash)
 		case "focus_editor":
+			if !a.layout.RightVisible() {
+				a.layout.ToggleRight()
+			}
 			a.router.Focused = input.FocusEditor
 			a.tv.SetFocus(ed.View)
 			a.layout.SetStatusWithTimeout("[white]Focus → Editor", statusFlash)
