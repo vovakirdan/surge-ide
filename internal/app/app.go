@@ -46,11 +46,6 @@ func NewApp(lg logging.Logger, cfg *config.Config, cfgPath string) (*App, error)
 	ed := NewEditor()
 
 	layout := ui.NewRootLayout(wrapLeft(tree), ed.View, fmt.Sprintf(" %s ", lastFolder), " Editor ", cfg)
-	layout.EnableBorders(true)
-	// Применяем конфиг явно для пересборки layout согласно начальным настройкам
-	layout.SetLeftWidth(cfg.Layout.LeftWidth)
-	layout.SetRightVisible(cfg.Layout.RightOn)
-	layout.ShowStatusBar(cfg.UI.ShowStatus)
 
 	r := input.NewRouter()
 	a := &App{
@@ -156,9 +151,8 @@ func (a *App) applySettings(cfg *config.Config) {
 		a.layout.SetStatus("[green]Settings applied")
 	}
 
-	a.layout.SetLeftWidth(cfg.Layout.LeftWidth)
-	a.layout.SetRightVisible(cfg.Layout.RightOn)
-	a.layout.ShowStatusBar(cfg.UI.ShowStatus)
+	a.layout.ApplyConfig(cfg)
+	a.tree.ApplyConfig(cfg)
 }
 
 func (a *App) showSettings() {

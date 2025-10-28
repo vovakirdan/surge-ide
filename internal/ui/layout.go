@@ -20,6 +20,10 @@ type RootLayout struct {
 	statusOn      bool
 }
 
+const (
+	leftWidthDefault = 32 // todo: expose via settings if needed
+)
+
 func NewRootLayout(left tview.Primitive, right tview.Primitive, leftTitle, rightTitle string, cfg *config.Config) *RootLayout {
 	status := tview.NewTextView().SetDynamicColors(true).
 		SetText("[gray]Ctrl+B: Tree • Ctrl+E: Editor • Alt+-/Alt+= resize • F2 toggle editor • Ctrl+Q quit")
@@ -41,19 +45,23 @@ func NewRootLayout(left tview.Primitive, right tview.Primitive, leftTitle, right
 	}
 
 	main := tview.NewFlex().
-		AddItem(leftBox, cfg.Layout.LeftWidth, 0, true). // fixed width
-		AddItem(rightPane, 0, 1, false)                  // grows
+		AddItem(leftBox, leftWidthDefault, 0, true). // fixed width
+		AddItem(rightPane, 0, 1, false)              // grows
 
 	root := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(main, 0, 1, true).
 		AddItem(status, 1, 0, false)
 
-	return &RootLayout{
+	layout := &RootLayout{
 		Root: root, Main: main, LeftPane: leftBox,
 		RightPane: rightPane, Status: status,
-		leftWidth: cfg.Layout.LeftWidth, prevLeftWidth: cfg.Layout.LeftWidth,
-		rightOn: cfg.Layout.RightOn, statusOn: cfg.UI.ShowStatus,
+		leftWidth: leftWidthDefault, prevLeftWidth: leftWidthDefault,
+		rightOn: true, statusOn: true,
 	}
+
+	layout.ApplyConfig(cfg)
+
+	return layout
 }
 
 func (r *RootLayout) Primitive() tview.Primitive { return r.Root }
@@ -66,11 +74,16 @@ func (r *RootLayout) SetLeftWidth(n int) {
 	if n < 0 {
 		n = 0
 	}
-	// Пропускаем пересборку если значение не изменилось
 	if r.leftWidth == n {
+		if !r.rightOn {
+			r.prevLeftWidth = n
+		}
 		return
 	}
 	r.leftWidth = n
+	if !r.rightOn {
+		r.prevLeftWidth = n
+	}
 	r.rebuild()
 }
 
@@ -83,7 +96,7 @@ func (r *RootLayout) ToggleRight() {
 		r.prevLeftWidth = r.leftWidth
 	} else {
 		if r.prevLeftWidth <= 0 {
-			r.prevLeftWidth = r.leftWidth
+			r.prevLeftWidth = leftWidthDefault
 		}
 		r.leftWidth = r.prevLeftWidth
 	}
@@ -132,4 +145,14 @@ func (r *RootLayout) ShowStatusBar(show bool) {
 	} else {
 		r.Root.RemoveItem(r.Status)
 	}
+}
+
+func (r *RootLayout) ApplyConfig(cfg *config.Config) {
+	if cfg == nil {
+		return
+	}
+
+	r.SetLeftWidth(cfg.Layout.LeftWidth)
+	r.SetRightVisible(cfg.Layout.RightOn)
+	r.ShowStatusBar(cfg.UI.ShowStatus)
 }

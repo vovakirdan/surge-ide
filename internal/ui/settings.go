@@ -45,27 +45,35 @@ func NewSettingsScreen(cfg *config.Config, onApply func(*config.Config)) *Settin
 }
 
 func (s *SettingsScreen) build() {
-	s.form.Clear(false)
+	s.form.Clear(true)
+
+	themeIndex := slices.Index(config.Themes, s.cfg.UI.Theme)
+	if themeIndex < 0 && len(config.Themes) > 0 {
+		themeIndex = 0
+		s.cfg.UI.Theme = config.Themes[0]
+	}
 
 	themeInput := tview.NewDropDown().
 		SetLabel("Theme").
-		SetOptions(
-			config.Themes, nil,
-		).
+		SetOptions(config.Themes, nil).
 		SetFieldWidth(20).
-		SetCurrentOption(slices.Index(config.Themes, s.cfg.UI.Theme)).
+		SetCurrentOption(themeIndex).
 		SetSelectedFunc(func(text string, index int) {
 			s.cfg.UI.Theme = text
 		})
 
 	directoryIconsKeys := config.GetDirectoryIconsKeys()
+	dirIdx := slices.Index(directoryIconsKeys, s.cfg.UI.DirectoryIcons)
+	if dirIdx < 0 && len(directoryIconsKeys) > 0 {
+		dirIdx = 0
+		s.cfg.UI.DirectoryIcons = directoryIconsKeys[0]
+	}
+
 	directoryIconsInput := tview.NewDropDown().
 		SetLabel("Directory Icons").
-		SetOptions(
-			directoryIconsKeys, nil,
-		).
+		SetOptions(directoryIconsKeys, nil).
 		SetFieldWidth(20).
-		SetCurrentOption(slices.Index(directoryIconsKeys, s.cfg.UI.DirectoryIcons)).
+		SetCurrentOption(dirIdx).
 		SetSelectedFunc(func(text string, index int) {
 			s.cfg.UI.DirectoryIcons = text
 		})

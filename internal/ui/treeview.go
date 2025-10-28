@@ -41,13 +41,20 @@ func (ft *FileTree) ApplyOptions() {
 
 // Renders node text with icon + color, based on type/expanded state.
 func (ft *FileTree) renderNodeText(name string, fullPath string, isDir bool, expanded bool) string {
+	decorate := func(icon string) string {
+		if icon == "" {
+			return name
+		}
+		return fmt.Sprintf("%s %s", icon, name)
+	}
+
 	switch {
 	case isDir && expanded:
-		return tview.Escape(fmt.Sprintf("%s %s", ft.Icons.DirOpen, name))
+		return tview.Escape(decorate(ft.Icons.DirOpen))
 	case isDir:
-		return tview.Escape(fmt.Sprintf("%s %s", ft.Icons.DirClosed, name))
+		return tview.Escape(decorate(ft.Icons.DirClosed))
 	}
-	return tview.Escape(fmt.Sprintf("%s %s", ft.Icons.File, name))
+	return tview.Escape(decorate(ft.Icons.File))
 }
 
 func NewFileTree(startDir string, cfg *config.Config) *FileTree {
@@ -111,6 +118,33 @@ func NewFileTree(startDir string, cfg *config.Config) *FileTree {
 	})
 
 	return ft
+}
+
+func (ft *FileTree) updateIconsForNode(node *tview.TreeNode) {
+	if node == nil {
+		return
+	}
+	ref := node.GetReference()
+	path, ok := ref.(string)
+	if !ok || path == "" {
+		return
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return
+	}
+	name := filepath.Base(path)
+	node.SetText(ft.renderNodeText(name, path, info.IsDir(), node.IsExpanded()))
+}
+
+func (ft *FileTree) refreshIconsRecursive(node *tview.TreeNode) {
+	if node == nil {
+		return
+	}
+	ft.updateIconsForNode(node)
+	for _, child := range node.GetChildren() {
+		ft.refreshIconsRecursive(child)
+	}
 }
 
 // populate lists directory content once (lazy) and appends child nodes.
@@ -192,6 +226,22 @@ func (ft *FileTree) HandleKey(ev *tcell.EventKey) bool {
 		}
 	}
 	return false
+}
+
+func (ft *FileTree) ApplyConfig(cfg *config.Config) {
+	if cfg == nil {
+		return
+	}
+	iconSet, ok := config.DirectoryIcons[cfg.UI.DirectoryIcons]
+	if !ok {
+		return
+	}
+	ft.Icons = IconSet{
+		DirClosed: iconSet["dirClosed"],
+		DirOpen:   iconSet["dirOpen"],
+		File:      iconSet["file"],
+	}
+	ft.refreshIconsRecursive(ft.Root)
 }
 
 // Ensure it satisfies the interface at compile time (optional).
