@@ -314,6 +314,7 @@ func (ft *FileTree) reloadPreserveSelection() {
 	if ft.Root == nil {
 		return
 	}
+	expanded := ft.collectExpandedDirs()
 	var currentPath string
 	if cur := ft.View.GetCurrentNode(); cur != nil && cur.GetReference() != nil {
 		if p, ok := cur.GetReference().(string); ok {
@@ -324,6 +325,33 @@ func (ft *FileTree) reloadPreserveSelection() {
 	ft.populate(ft.Root)
 	ft.updateIconsForNode(ft.Root)
 	ft.Root.SetExpanded(true)
+
+	if len(expanded) > 0 {
+		rootPath, _ := ft.Root.GetReference().(string)
+		paths := make([]string, 0, len(expanded))
+		for p := range expanded {
+			if p != "" {
+				paths = append(paths, p)
+			}
+		}
+		sort.Slice(paths, func(i, j int) bool {
+			li := len(paths[i])
+			lj := len(paths[j])
+			if li == lj {
+				return paths[i] < paths[j]
+			}
+			return li < lj
+		})
+		for _, p := range paths {
+			if rootPath != "" && filepath.Clean(p) == filepath.Clean(rootPath) {
+				continue
+			}
+			if node := ft.ensureExpanded(p); node != nil {
+				node.SetExpanded(true)
+			}
+		}
+	}
+
 	if currentPath != "" {
 		if node := ft.findNodeByReference(ft.Root, currentPath); node != nil {
 			ft.View.SetCurrentNode(node)
@@ -448,6 +476,41 @@ func (ft *FileTree) isRoot(path string) bool {
 		}
 	}
 	return false
+}
+
+func (ft *FileTree) collectExpandedDirs() map[string]struct{} {
+	result := make(map[string]struct{})
+	var walk func(node *tview.TreeNode)
+	walk = func(node *tview.TreeNode) {
+		if node == nil {
+			return
+		}
+		if node.IsExpanded() {
+			if ref := node.GetReference(); ref != nil {
+				if p, ok := ref.(string); ok && p != "" {
+					result[p] = struct{}{}
+				}
+			}
+		}
+		for _, child := range node.GetChildren() {
+			walk(child)
+		}
+	}
+	walk(ft.Root)
+	return result
+}
+
+func (ft *FileTree) ensureExpanded(path string) *tview.TreeNode {
+	node := ft.expandPath(path)
+	if node == nil {
+		return nil
+	}
+	if len(node.GetChildren()) == 0 {
+		ft.populate(node)
+	}
+	node.SetExpanded(true)
+	ft.updateIconsForNode(node)
+	return node
 }
 
 func (ft *FileTree) ApplyConfig(cfg *config.Config) {

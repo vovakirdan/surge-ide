@@ -33,7 +33,7 @@ type RootLayout struct {
 }
 
 const (
-	defaultStatusMsg = "[gray]Ctrl+B: Tree • Ctrl+E: Editor • Alt+-/Alt+= resize • F2 toggle editor • Ctrl+Q quit"
+	defaultStatusMsg = "[gray]Ctrl+B: Tree • Ctrl+E: Editor • Alt+-/Alt+= resize • F2 toggle editor • Ctrl+T settings • Ctrl+R refresh • Ctrl+Q quit"
 )
 
 func NewRootLayout(left tview.Primitive, right tview.Primitive, leftTitle, rightTitle string, cfg *config.Config) *RootLayout {

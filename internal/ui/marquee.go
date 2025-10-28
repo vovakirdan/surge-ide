@@ -4,6 +4,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
@@ -16,8 +17,11 @@ type Marquee struct {
 	text   string
 	gap    string
 	offset int
-	speed  time.Duration
-	style  tcell.Style
+
+	speed         time.Duration
+	pauseDuration time.Duration
+	pauseUntil    time.Time
+	style         tcell.Style
 
 	app     *tview.Application
 	mu      sync.Mutex
@@ -29,10 +33,11 @@ type Marquee struct {
 // NewMarquee creates a marquee with default settings.
 func NewMarquee() *Marquee {
 	return &Marquee{
-		Box:   tview.NewBox(),
-		gap:   "   •   ",
-		speed: 120 * time.Millisecond,
-		style: tcell.StyleDefault,
+		Box:           tview.NewBox(),
+		gap:           "   •   ",
+		speed:         250 * time.Millisecond,
+		pauseDuration: 1800 * time.Millisecond,
+		style:         tcell.StyleDefault,
 	}
 }
 
@@ -48,6 +53,7 @@ func (m *Marquee) SetText(s string) {
 	m.mu.Lock()
 	m.text = strings.ReplaceAll(s, "\n", " ")
 	m.offset = 0
+	m.pauseUntil = time.Time{}
 	m.mu.Unlock()
 }
 
@@ -77,6 +83,21 @@ func (m *Marquee) SetStyle(s tcell.Style) {
 func (m *Marquee) SetGap(g string) {
 	m.mu.Lock()
 	m.gap = g
+	m.offset = 0
+	m.pauseUntil = time.Time{}
+	m.mu.Unlock()
+}
+
+// SetPause defines the pause duration applied each time the marquee completes one cycle.
+func (m *Marquee) SetPause(d time.Duration) {
+	if d < 0 {
+		d = 0
+	}
+	m.mu.Lock()
+	m.pauseDuration = d
+	if d == 0 {
+		m.pauseUntil = time.Time{}
+	}
 	m.mu.Unlock()
 }
 
@@ -89,13 +110,14 @@ func (m *Marquee) Start() {
 	}
 	speed := m.speed
 	if speed <= 0 {
-		speed = 120 * time.Millisecond
+		speed = 250 * time.Millisecond
 	}
 	stopCh := make(chan struct{})
 	ticker := time.NewTicker(speed)
 	m.ticker = ticker
 	m.stopCh = stopCh
 	m.running = true
+	m.pauseUntil = time.Time{}
 	m.mu.Unlock()
 
 	go func() {
@@ -123,6 +145,7 @@ func (m *Marquee) Stop() {
 	m.stopCh = nil
 	m.running = false
 	m.ticker = nil
+	m.pauseUntil = time.Time{}
 	m.mu.Unlock()
 
 	if stopCh != nil {
@@ -136,7 +159,26 @@ func (m *Marquee) step() {
 		m.mu.Unlock()
 		return
 	}
+	now := time.Now()
+	if !m.pauseUntil.IsZero() {
+		if now.Before(m.pauseUntil) {
+			m.mu.Unlock()
+			return
+		}
+		m.pauseUntil = time.Time{}
+	}
+	segmentLen := utf8.RuneCountInString(m.text + m.gap)
+	if segmentLen == 0 {
+		m.mu.Unlock()
+		return
+	}
 	m.offset++
+	if m.offset >= segmentLen {
+		m.offset = 0
+		if m.pauseDuration > 0 {
+			m.pauseUntil = now.Add(m.pauseDuration)
+		}
+	}
 	app := m.app
 	m.mu.Unlock()
 	if app != nil {
