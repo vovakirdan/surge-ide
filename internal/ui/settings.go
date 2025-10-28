@@ -2,10 +2,12 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 
-	"github.com/rivo/tview"
 	"surge-ide/internal/config"
+
+	"github.com/rivo/tview"
 )
 
 // SettingsScreen presents a simple form for editing a subset of Config.
@@ -45,12 +47,27 @@ func NewSettingsScreen(cfg *config.Config, onApply func(*config.Config)) *Settin
 func (s *SettingsScreen) build() {
 	s.form.Clear(false)
 
-	themeInput := tview.NewInputField().
+	themeInput := tview.NewDropDown().
 		SetLabel("Theme").
-		SetText(s.cfg.UI.Theme).
+		SetOptions(
+			config.Themes, nil,
+		).
 		SetFieldWidth(20).
-		SetChangedFunc(func(text string) {
+		SetCurrentOption(slices.Index(config.Themes, s.cfg.UI.Theme)).
+		SetSelectedFunc(func(text string, index int) {
 			s.cfg.UI.Theme = text
+		})
+
+	directoryIconsKeys := config.GetDirectoryIconsKeys()
+	directoryIconsInput := tview.NewDropDown().
+		SetLabel("Directory Icons").
+		SetOptions(
+			directoryIconsKeys, nil,
+		).
+		SetFieldWidth(20).
+		SetCurrentOption(slices.Index(directoryIconsKeys, s.cfg.UI.DirectoryIcons)).
+		SetSelectedFunc(func(text string, index int) {
+			s.cfg.UI.DirectoryIcons = text
 		})
 
 	showStatus := tview.NewCheckbox().
@@ -63,33 +80,15 @@ func (s *SettingsScreen) build() {
 	leftWidth := tview.NewInputField().
 		SetLabel("Left Width").
 		SetText(fmt.Sprintf("%d", s.cfg.Layout.LeftWidth)).
-		SetFieldWidth(6)
-	leftWidth.SetAcceptanceFunc(func(text string, lastChar rune) bool {
-		if lastChar == 0 {
-			return true
-		}
-		if lastChar < '0' || lastChar > '9' {
-			return false
-		}
-		return true
-	})
-	leftWidth.SetChangedFunc(func(text string) {
-		if text == "" {
-			s.cfg.Layout.LeftWidth = 0
-			return
-		}
-		v, err := strconv.Atoi(text)
-		if err != nil {
-			s.setStatus("[red]Left width must be a number")
-			return
-		}
-		s.cfg.Layout.LeftWidth = v
-	})
-	borders := tview.NewCheckbox().
-		SetLabel("Borders").
-		SetChecked(s.cfg.Layout.Borders).
-		SetChangedFunc(func(checked bool) {
-			s.cfg.Layout.Borders = checked
+		SetFieldWidth(6).
+		SetAcceptanceFunc(tview.InputFieldInteger).
+		SetChangedFunc(func(text string) {
+			v, err := strconv.Atoi(text)
+			if err != nil {
+				s.setStatus("[red]Left width must be a number")
+				return
+			}
+			s.cfg.Layout.LeftWidth = v
 		})
 
 	editorVisible := tview.NewCheckbox().
@@ -99,10 +98,12 @@ func (s *SettingsScreen) build() {
 			s.cfg.Layout.RightOn = checked
 		})
 
+	// todo: add keybindings
+
 	s.form.AddFormItem(themeInput)
+	s.form.AddFormItem(directoryIconsInput)
 	s.form.AddFormItem(showStatus)
 	s.form.AddFormItem(leftWidth)
-	s.form.AddFormItem(borders)
 	s.form.AddFormItem(editorVisible)
 	s.form.AddButton("Apply", func() {
 		if s.onApply != nil {

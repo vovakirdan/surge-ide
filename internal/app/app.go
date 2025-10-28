@@ -34,7 +34,7 @@ func NewApp(lg logging.Logger, cfg *config.Config, cfgPath string) (*App, error)
 
 	// Left: file tree rooted at current working directory.
 	cwd, _ := os.Getwd()
-	tree := ui.NewFileTree(cwd)
+	tree := ui.NewFileTree(cwd, cfg)
 
 	// Extract only the last folder name from cwd for title
 	lastFolder := cwd
@@ -45,8 +45,9 @@ func NewApp(lg logging.Logger, cfg *config.Config, cfgPath string) (*App, error)
 	// Right: editor placeholder.
 	ed := NewEditor()
 
-	layout := ui.NewRootLayout(wrapLeft(tree), ed.View, fmt.Sprintf(" %s ", lastFolder), " Editor ")
-	layout.EnableBorders(cfg.Layout.Borders)
+	layout := ui.NewRootLayout(wrapLeft(tree), ed.View, fmt.Sprintf(" %s ", lastFolder), " Editor ", cfg)
+	layout.EnableBorders(true)
+	// Применяем конфиг явно для пересборки layout согласно начальным настройкам
 	layout.SetLeftWidth(cfg.Layout.LeftWidth)
 	layout.SetRightVisible(cfg.Layout.RightOn)
 	layout.ShowStatusBar(cfg.UI.ShowStatus)
@@ -155,7 +156,6 @@ func (a *App) applySettings(cfg *config.Config) {
 		a.layout.SetStatus("[green]Settings applied")
 	}
 
-	a.layout.EnableBorders(cfg.Layout.Borders)
 	a.layout.SetLeftWidth(cfg.Layout.LeftWidth)
 	a.layout.SetRightVisible(cfg.Layout.RightOn)
 	a.layout.ShowStatusBar(cfg.UI.ShowStatus)

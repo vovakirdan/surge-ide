@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sort"
 
+	"surge-ide/internal/config"
 	"surge-ide/internal/input"
 
 	"github.com/gdamore/tcell/v2"
@@ -49,7 +50,7 @@ func (ft *FileTree) renderNodeText(name string, fullPath string, isDir bool, exp
 	return tview.Escape(fmt.Sprintf("%s %s", ft.Icons.File, name))
 }
 
-func NewFileTree(startDir string) *FileTree {
+func NewFileTree(startDir string, cfg *config.Config) *FileTree {
 	// Показываем только имя директории в заголовке, а не полный путь
 	rootName := filepath.Base(startDir)
 	rootNode := tview.NewTreeNode(rootName).SetReference(startDir).SetExpanded(true)
@@ -58,10 +59,10 @@ func NewFileTree(startDir string) *FileTree {
 	ft := &FileTree{
 		View: tv,
 		Root: rootNode,
-		Icons: IconSet{ // todo read from yaml
-			DirClosed: "📁",
-			DirOpen:   "📂",
-			File:      "📄",
+		Icons: IconSet{
+			DirClosed: config.DirectoryIcons[cfg.UI.DirectoryIcons]["dirClosed"],
+			DirOpen:   config.DirectoryIcons[cfg.UI.DirectoryIcons]["dirOpen"],
+			File:      config.DirectoryIcons[cfg.UI.DirectoryIcons]["file"],
 		},
 		Style: LabelStyle{
 			DirColor:  tcell.ColorLightBlue,

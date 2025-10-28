@@ -2,14 +2,44 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"gopkg.in/yaml.v3"
 )
 
 const DefaultPath = "~/.surge-ide/config.yaml"
+
+var Themes = []string{"dark", "light"} // todo make it dynamic
+var DirectoryIcons = map[string]map[string]string{
+	"emoji": {
+		"dirClosed": "📁",
+		"dirOpen":   "📂",
+		"file":      "📄",
+	},
+	"ascii": {
+		"dirClosed": "[d]",
+		"dirOpen":   "[D]",
+		"file":      "[f]",
+	},
+	"none": {
+		"dirClosed": "",
+		"dirOpen":   "",
+		"file":      "",
+	},
+}
+
+// GetDirectoryIconsKeys возвращает массив ключей из DirectoryIcons
+func GetDirectoryIconsKeys() []string {
+	keys := make([]string, 0, len(DirectoryIcons))
+	for k := range DirectoryIcons {
+		keys = append(keys, k)
+	}
+	return keys
+}
 
 // expand "~" to home dir
 func expandUser(path string) (string, error) {
@@ -27,6 +57,16 @@ func expandUser(path string) (string, error) {
 func ensureDir(path string) error {
 	dir := filepath.Dir(path)
 	return os.MkdirAll(dir, 0o755)
+}
+
+func (c *Config) Validate() error {
+	if !slices.Contains(Themes, c.UI.Theme) {
+		return fmt.Errorf("invalid theme: %s", c.UI.Theme)
+	}
+	if _, ok := DirectoryIcons[c.UI.DirectoryIcons]; !ok {
+		return fmt.Errorf("invalid directory icons: %s", c.UI.DirectoryIcons)
+	}
+	return nil
 }
 
 // Load from path, create default file if not exists.
@@ -59,6 +99,9 @@ func LoadOrCreate(path string) (*Config, string, error) {
 	}
 	cfg := Default()
 	if err := yaml.Unmarshal(b, cfg); err != nil {
+		return nil, "", err
+	}
+	if err := cfg.Validate(); err != nil {
 		return nil, "", err
 	}
 	return cfg, p, nil

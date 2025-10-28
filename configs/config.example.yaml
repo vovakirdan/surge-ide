@@ -1,12 +1,11 @@
 version: 1
 
 ui:
-  theme: "default"
+  theme: "dark"
   show_status: true
 
 layout:
   left_width: 32
-  borders: true
   right_on: false
 
 keybindings:
