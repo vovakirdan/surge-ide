@@ -106,6 +106,20 @@ func (s *SettingsScreen) build() {
 			s.cfg.Layout.LeftWidth = v
 		})
 
+	refresh := tview.NewInputField().
+		SetLabel("Refresh").
+		SetText(fmt.Sprintf("%d", s.cfg.Layout.Refresh)).
+		SetFieldWidth(6).
+		SetAcceptanceFunc(tview.InputFieldInteger).
+		SetChangedFunc(func(text string) {
+			v, err := strconv.Atoi(text)
+			if err != nil {
+				s.setStatus("[red]Refresh must be a number")
+				return
+			}
+			s.cfg.Layout.Refresh = v
+		})
+
 	editorVisible := tview.NewCheckbox().
 		SetLabel("Editor Visible").
 		SetChecked(s.cfg.Layout.RightOn).
@@ -121,6 +135,7 @@ func (s *SettingsScreen) build() {
 	s.form.AddFormItem(showHidden)
 	s.form.AddFormItem(leftWidth)
 	s.form.AddFormItem(editorVisible)
+	s.form.AddFormItem(refresh)
 	s.form.AddButton("Apply", func() {
 		if s.onApply != nil {
 			s.onApply(cloneConfig(s.cfg))

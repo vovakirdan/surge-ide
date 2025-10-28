@@ -75,6 +75,9 @@ func (c *Config) Validate() error {
 	if c.Layout.LeftWidth <= 0 {
 		return fmt.Errorf("left width must be greater than 0")
 	}
+	if c.Layout.Refresh < 0 {
+		return fmt.Errorf("refresh must be greater or equal to 0")
+	}
 	return nil
 }
 

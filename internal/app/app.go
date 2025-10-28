@@ -43,6 +43,8 @@ type App struct {
 	overlayPrevFocusID input.FocusID
 	overlayPage        string
 	overlayPrevPage    string
+	refreshTicker      *time.Ticker
+	refreshStop        chan struct{}
 }
 
 const (
@@ -54,11 +56,14 @@ const (
 	pageDelete       = "delete"
 )
 
+var treeAutoRefreshInterval = 2 * time.Second
+
 func NewApp(lg logging.Logger, cfg *config.Config, cfgPath string) (*App, error) {
 	tv := tview.NewApplication()
 	pages := tview.NewPages()
 
 	statusFlash := time.Duration(cfg.UI.StatusFlash) * time.Millisecond
+	treeAutoRefreshInterval = time.Duration(cfg.Layout.Refresh) * time.Millisecond
 
 	// Left: file tree rooted at current working directory.
 	cwd, _ := os.Getwd()
@@ -141,6 +146,7 @@ func NewApp(lg logging.Logger, cfg *config.Config, cfgPath string) (*App, error)
 	r.OnCommand = func(cmd string) {
 		switch cmd {
 		case "quit":
+			a.stopTreeAutoRefresh()
 			a.tv.Stop()
 		case "focus_tree":
 			a.router.Focused = input.FocusTree
@@ -160,6 +166,8 @@ func NewApp(lg logging.Logger, cfg *config.Config, cfgPath string) (*App, error)
 			a.layout.ShrinkLeft(2)
 		case "left_grow":
 			a.layout.GrowLeft(2)
+		case "refresh_tree":
+			a.manualRefreshTree()
 		case "toggle_hidden":
 			a.toggleShowHidden()
 		case "open_settings":
@@ -189,11 +197,14 @@ func NewApp(lg logging.Logger, cfg *config.Config, cfgPath string) (*App, error)
 	pages.AddPage(pageRename, a.renameDialog.Primitive(), true, false)
 	pages.AddPage(pageDelete, a.deleteDialog.Primitive(), true, false)
 
+	a.startTreeAutoRefresh()
+
 	return a, nil
 }
 
 // Run mounts the layout and starts the event loop.
 func (a *App) Run() error {
+	defer a.stopTreeAutoRefresh()
 	a.router.Focused = input.FocusTree
 	a.pages.SwitchToPage(pageMain)
 	a.tv.SetRoot(a.pages, true)
@@ -431,6 +442,64 @@ func (a *App) createFilesystemEntry(baseDir, name string, asDir bool) (string, e
 	a.tree.Refresh()
 	a.tree.SelectPath(fullPath)
 	return fullPath, nil
+}
+
+func (a *App) queueTreeRefresh(status string) {
+	if a.tv == nil || a.tree == nil {
+		return
+	}
+	a.tv.QueueUpdateDraw(func() {
+		a.tree.Refresh()
+		if status != "" {
+			a.layout.SetStatusWithTimeout(status, a.statusFlash)
+		}
+		if a.router.Focused == input.FocusTree {
+			a.tv.SetFocus(a.tree.View)
+		}
+	})
+}
+
+func (a *App) manualRefreshTree() {
+	if a.tree == nil {
+		return
+	}
+	a.tree.Refresh()
+	if a.router.Focused == input.FocusTree {
+		a.tv.SetFocus(a.tree.View)
+	}
+	a.layout.SetStatusWithTimeout("[white]Tree refreshed", a.statusFlash)
+}
+
+func (a *App) startTreeAutoRefresh() {
+	if treeAutoRefreshInterval == 0 {
+		return // only manual refresh
+	}
+	if a.refreshTicker != nil {
+		return // already started
+	}
+	a.refreshTicker = time.NewTicker(treeAutoRefreshInterval)
+	a.refreshStop = make(chan struct{})
+	go func() {
+		for {
+			select {
+			case <-a.refreshTicker.C:
+				a.queueTreeRefresh("")
+			case <-a.refreshStop:
+				return
+			}
+		}
+	}()
+}
+
+func (a *App) stopTreeAutoRefresh() {
+	if a.refreshTicker != nil {
+		a.refreshTicker.Stop()
+		a.refreshTicker = nil
+	}
+	if a.refreshStop != nil {
+		close(a.refreshStop)
+		a.refreshStop = nil
+	}
 }
 
 func (a *App) renameEntry(oldPath, newName string) (string, error) {

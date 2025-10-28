@@ -58,6 +58,9 @@ func (r *Router) GlobalCapture(ev *tcell.EventKey) *tcell.EventKey {
 	case ev.Key() == tcell.KeyCtrlT:
 		r.OnCommand("open_settings")
 		return nil
+	case ev.Key() == tcell.KeyCtrlR:
+		r.OnCommand("refresh_tree")
+		return nil
 	// Alt+- shrink left; Alt+= grow left
 	case ev.Key() == tcell.KeyRune && ev.Modifiers()&tcell.ModAlt != 0 && ev.Rune() == '-':
 		r.OnCommand("left_shrink")
