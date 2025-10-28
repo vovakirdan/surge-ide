@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	DefaultPath = "~/.surge-ide/config.yaml"
+	DefaultPath      = "~/.surge-ide/config.yaml"
 	LeftDefaultWidth = 32
 )
 

@@ -3,7 +3,7 @@ package config
 type Layout struct {
 	LeftWidth int  `yaml:"left_width"`
 	RightOn   bool `yaml:"right_on"`
-    Refresh   int  `yaml:"refresh"` // in ms; zero - means only manual refresh
+	Refresh   int  `yaml:"refresh"` // in ms; zero - means only manual refresh
 }
 
 type Keybindings struct {
@@ -43,7 +43,7 @@ func Default() *Config {
 		Layout: Layout{
 			LeftWidth: 32,
 			RightOn:   false,
-            Refresh:   2000,
+			Refresh:   2000,
 		},
 		Keybindings: Keybindings{
 			FocusTree:   "Ctrl+b",
