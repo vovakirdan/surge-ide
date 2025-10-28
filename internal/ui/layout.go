@@ -54,7 +54,7 @@ func NewRootLayout(left tview.Primitive, right tview.Primitive, leftTitle, right
 
 	main := tview.NewFlex().
 		AddItem(leftBox, config.LeftDefaultWidth, 0, true). // fixed width
-		AddItem(rightPane, 0, 1, false)              // grows
+		AddItem(rightPane, 0, 1, false)                     // grows
 
 	root := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(main, 0, 1, true).

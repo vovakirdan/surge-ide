@@ -48,7 +48,7 @@ func NewApp(lg logging.Logger, cfg *config.Config, cfgPath string) (*App, error)
 	// Right: editor placeholder.
 	ed := NewEditor()
 
-	layout := ui.NewRootLayout(wrapLeft(tree), ed.View, fmt.Sprintf(" %s ", lastFolder), " Editor ", cfg)
+	layout := ui.NewRootLayout(wrapLeft(tree), ed.Primitive(), fmt.Sprintf(" %s ", lastFolder), " Editor ", cfg)
 	layout.SetApplication(tv)
 
 	r := input.NewRouter()
@@ -64,6 +64,10 @@ func NewApp(lg logging.Logger, cfg *config.Config, cfgPath string) (*App, error)
 		cfgPath: cfgPath,
 	}
 
+	ed.SetStatusHandler(func(msg string, d time.Duration) {
+		a.layout.SetStatusWithTimeout(msg, d)
+	})
+
 	settings := ui.NewSettingsScreen(cfg, a.applySettings)
 	settings.SetOnClose(func() {
 		a.showMainLayout()
@@ -72,7 +76,18 @@ func NewApp(lg logging.Logger, cfg *config.Config, cfgPath string) (*App, error)
 
 	// Wire open from tree → (later) open buffer in editor; for now just status.
 	tree.OnOpen = func(path string, isDir bool) {
-		a.layout.SetStatusWithTimeout("[green]Open: "+path, statusFlash)
+		if err := a.editor.OpenFile(path); err != nil {
+			a.layout.SetStatusWithTimeout("[red]"+err.Error(), 4*time.Second)
+			return
+		}
+		if !a.layout.RightVisible() {
+			a.layout.ToggleRight()
+		}
+		if a.router.Focused != input.FocusEditor {
+			a.router.Focused = input.FocusEditor
+		}
+		a.tv.SetFocus(a.editor.FocusTarget())
+		a.layout.SetStatusWithTimeout("[green]Opened: "+path, statusFlash)
 	}
 
 	// Register local handlers.
@@ -93,7 +108,7 @@ func NewApp(lg logging.Logger, cfg *config.Config, cfgPath string) (*App, error)
 				a.layout.ToggleRight()
 			}
 			a.router.Focused = input.FocusEditor
-			a.tv.SetFocus(ed.View)
+			a.tv.SetFocus(ed.FocusTarget())
 			a.layout.SetStatusWithTimeout("[white]Focus → Editor", statusFlash)
 		case "toggle_right":
 			a.layout.ToggleRight()
@@ -117,7 +132,12 @@ func NewApp(lg logging.Logger, cfg *config.Config, cfgPath string) (*App, error)
 	// Local capture on the focused primitive (second).
 	// We attach the same hook to both panes; only the focused one will act.
 	tree.View.SetInputCapture(func(ev *tcell.EventKey) *tcell.EventKey { return r.LocalCapture(ev) })
-	ed.View.SetInputCapture(func(ev *tcell.EventKey) *tcell.EventKey { return r.LocalCapture(ev) })
+	if root, ok := ed.Primitive().(*tview.Flex); ok {
+		root.SetInputCapture(func(ev *tcell.EventKey) *tcell.EventKey { return r.LocalCapture(ev) })
+	}
+	if ta, ok := ed.FocusTarget().(*tview.TextArea); ok {
+		ta.SetInputCapture(func(ev *tcell.EventKey) *tcell.EventKey { return r.LocalCapture(ev) })
+	}
 
 	pages.AddPage("main", layout.Primitive(), true, true)
 	pages.AddPage("settings", settings.Primitive(), true, false)

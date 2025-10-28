@@ -6,6 +6,7 @@ require (
 	github.com/gdamore/tcell/v2 v2.8.1
 	github.com/rivo/tview v0.42.0
 	github.com/rs/zerolog v1.34.0
+	github.com/zyedidia/rope v0.0.0-20210616205215-37fbf22eab3a
 	gopkg.in/yaml.v3 v3.0.1
 )
 

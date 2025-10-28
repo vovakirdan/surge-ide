@@ -205,32 +205,9 @@ func (ft *FileTree) HandleKey(ev *tcell.EventKey) bool {
 		}
 		return false
 
-	case tcell.KeyLeft:
-		if cur := ft.View.GetCurrentNode(); cur != nil && cur.IsExpanded() {
-			cur.SetExpanded(false)
-			// обновим иконку
-			if ref := cur.GetReference(); ref != nil {
-				name := filepath.Base(ref.(string))
-				cur.SetText(ft.renderNodeText(name, ref.(string), true, false))
-			}
-			return true
-		}
-
-	case tcell.KeyRight:
-		if cur := ft.View.GetCurrentNode(); cur != nil {
-			if !cur.IsExpanded() {
-				if ref := cur.GetReference(); ref != nil {
-					// populate BEFORE expand (на случай “первого клика”)
-					if len(cur.GetChildren()) == 0 {
-						ft.populate(cur)
-					}
-					cur.SetExpanded(true)
-					name := filepath.Base(ref.(string))
-					cur.SetText(ft.renderNodeText(name, ref.(string), true, true))
-				}
-			}
-			return true
-		}
+	case tcell.KeyCtrlH:
+		ft.SetShowHidden(!ft.ShowHidden)
+		return true
 	}
 	return false
 }
