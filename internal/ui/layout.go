@@ -1,11 +1,13 @@
 package ui
 
 import (
+	"strings"
 	"sync"
 	"time"
 
 	"surge-ide/internal/config"
 
+	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 )
 
@@ -15,17 +17,19 @@ type RootLayout struct {
 	Main      *tview.Flex // left + gutter + right
 	LeftPane  *tview.Flex
 	RightPane *tview.Flex
-	Status    *tview.TextView
+	Status    *Marquee
 
 	leftWidth     int // fixed width in cells
 	prevLeftWidth int
 	rightOn       bool // editor visible?
 	statusOn      bool
 
-	defaultStatus string
-	statusTimer   *time.Timer
-	statusMu      sync.Mutex
-	app           *tview.Application
+	defaultStatus      string
+	defaultStatusStyle tcell.Style
+	baseStatusStyle    tcell.Style
+	statusTimer        *time.Timer
+	statusMu           sync.Mutex
+	app                *tview.Application
 }
 
 const (
@@ -33,8 +37,9 @@ const (
 )
 
 func NewRootLayout(left tview.Primitive, right tview.Primitive, leftTitle, rightTitle string, cfg *config.Config) *RootLayout {
-	status := tview.NewTextView().SetDynamicColors(true).
-		SetText(defaultStatusMsg)
+	status := NewMarquee()
+	baseStyle := tcell.StyleDefault.Foreground(tcell.ColorWhite)
+	status.SetStyle(baseStyle)
 
 	leftBox := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(left, 0, 1, true)
@@ -61,18 +66,20 @@ func NewRootLayout(left tview.Primitive, right tview.Primitive, leftTitle, right
 		AddItem(status, 1, 0, false)
 
 	layout := &RootLayout{
-		Root:          root,
-		Main:          main,
-		LeftPane:      leftBox,
-		RightPane:     rightPane,
-		Status:        status,
-		leftWidth:     config.LeftDefaultWidth,
-		prevLeftWidth: config.LeftDefaultWidth,
-		rightOn:       true,
-		statusOn:      true,
-		defaultStatus: defaultStatusMsg,
+		Root:               root,
+		Main:               main,
+		LeftPane:           leftBox,
+		RightPane:          rightPane,
+		Status:             status,
+		leftWidth:          config.LeftDefaultWidth,
+		prevLeftWidth:      config.LeftDefaultWidth,
+		rightOn:            true,
+		statusOn:           true,
+		baseStatusStyle:    baseStyle,
+		defaultStatusStyle: baseStyle,
 	}
 
+	layout.SetStatus(defaultStatusMsg)
 	layout.ApplyConfig(cfg)
 
 	return layout
@@ -82,21 +89,33 @@ func (r *RootLayout) Primitive() tview.Primitive { return r.Root }
 
 func (r *RootLayout) SetApplication(app *tview.Application) {
 	r.statusMu.Lock()
-	defer r.statusMu.Unlock()
 	r.app = app
+	statusOn := r.statusOn
+	defaultText := r.defaultStatus
+	defaultStyle := r.defaultStatusStyle
+	r.statusMu.Unlock()
+
+	r.Status.AttachApp(app)
+	if app != nil && statusOn {
+		r.Status.Start()
+		r.enqueueStatusUpdate(defaultText, defaultStyle)
+	} else {
+		r.Status.Stop()
+	}
 }
 
 func (r *RootLayout) SetStatus(text string) {
+	clean, style := r.parseStatusText(text)
 	r.statusMu.Lock()
-	defer r.statusMu.Unlock()
-
 	if r.statusTimer != nil {
 		r.statusTimer.Stop()
 		r.statusTimer = nil
 	}
+	r.defaultStatus = clean
+	r.defaultStatusStyle = style
+	r.statusMu.Unlock()
 
-	r.defaultStatus = text
-	r.Status.SetText(text)
+	r.enqueueStatusUpdate(clean, style)
 }
 
 func (r *RootLayout) SetStatusWithTimeout(text string, d time.Duration) {
@@ -105,29 +124,34 @@ func (r *RootLayout) SetStatusWithTimeout(text string, d time.Duration) {
 		return
 	}
 
+	clean, style := r.parseStatusText(text)
+
 	r.statusMu.Lock()
 	if r.statusTimer != nil {
 		r.statusTimer.Stop()
 		r.statusTimer = nil
 	}
-	r.Status.SetText(text)
-	app := r.app
 	r.statusTimer = time.AfterFunc(d, func() {
+		r.statusMu.Lock()
+		text := r.defaultStatus
+		style := r.defaultStatusStyle
+		app := r.app
+		r.statusTimer = nil
+		r.statusMu.Unlock()
+
 		if app != nil {
 			app.QueueUpdateDraw(func() {
-				r.statusMu.Lock()
-				defer r.statusMu.Unlock()
-				r.Status.SetText(r.defaultStatus)
-				r.statusTimer = nil
+				r.Status.SetStyle(style)
+				r.Status.SetText(text)
 			})
 		} else {
-			r.statusMu.Lock()
-			r.Status.SetText(r.defaultStatus)
-			r.statusTimer = nil
-			r.statusMu.Unlock()
+			r.Status.SetStyle(style)
+			r.Status.SetText(text)
 		}
 	})
 	r.statusMu.Unlock()
+
+	r.enqueueStatusUpdate(clean, style)
 }
 
 func (r *RootLayout) SetLeftWidth(n int) {
@@ -202,9 +226,16 @@ func (r *RootLayout) ShowStatusBar(show bool) {
 	r.statusOn = show
 	if show {
 		r.Root.AddItem(r.Status, 1, 0, false)
-		r.Status.SetText(r.defaultStatus)
+		r.enqueueStatusUpdate(r.defaultStatus, r.defaultStatusStyle)
+		r.statusMu.Lock()
+		app := r.app
+		r.statusMu.Unlock()
+		if app != nil {
+			r.Status.Start()
+		}
 	} else {
 		r.Root.RemoveItem(r.Status)
+		r.Status.Stop()
 	}
 }
 
@@ -216,4 +247,46 @@ func (r *RootLayout) ApplyConfig(cfg *config.Config) {
 	r.SetLeftWidth(cfg.Layout.LeftWidth)
 	r.SetRightVisible(cfg.Layout.RightOn)
 	r.ShowStatusBar(cfg.UI.ShowStatus)
+}
+
+func (r *RootLayout) parseStatusText(text string) (string, tcell.Style) {
+	style := r.baseStatusStyle
+	clean := text
+	if strings.HasPrefix(clean, "[") {
+		if end := strings.Index(clean, "]"); end > 1 {
+			token := strings.ToLower(clean[1:end])
+			if col, ok := statusColorMap[token]; ok {
+				style = style.Foreground(col)
+			}
+			clean = clean[end+1:]
+		}
+	}
+	return clean, style
+}
+
+func (r *RootLayout) enqueueStatusUpdate(text string, style tcell.Style) {
+	r.statusMu.Lock()
+	app := r.app
+	r.statusMu.Unlock()
+	if app != nil {
+		go func() {
+			app.QueueUpdateDraw(func() {
+				r.Status.SetStyle(style)
+				r.Status.SetText(text)
+			})
+		}()
+	} else {
+		r.Status.SetStyle(style)
+		r.Status.SetText(text)
+	}
+}
+
+var statusColorMap = map[string]tcell.Color{
+	"red":    tcell.ColorRed,
+	"green":  tcell.ColorGreen,
+	"yellow": tcell.ColorYellow,
+	"white":  tcell.ColorWhite,
+	"gray":   tcell.ColorGray,
+	"grey":   tcell.ColorGray,
+	"blue":   tcell.ColorBlue,
 }

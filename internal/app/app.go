@@ -19,32 +19,33 @@ import (
 
 // App wires tview.Application, layout and input routing.
 type App struct {
-	tv                 *tview.Application
-	pages              *tview.Pages
-	layout             *ui.RootLayout
-	tree               *ui.FileTree
-	editor             *ui.EditorView
-	settings           *ui.SettingsScreen
-	router             *input.Router
-	logger             logging.Logger
-	cfg                *config.Config
-	cfgPath            string
-	statusFlash        time.Duration
-	createFileDialog   *ui.InputDialog
-	createFolderDialog *ui.InputDialog
-	renameDialog       *ui.InputDialog
-	deleteDialog       *ui.ConfirmDialog
-	renameTargetPath   string
-	renameTargetIsDir  bool
-	deleteTargetPath   string
-	deleteTargetIsDir  bool
-	overlayActive      bool
-	overlayPrevFocus   tview.Primitive
-	overlayPrevFocusID input.FocusID
-	overlayPage        string
-	overlayPrevPage    string
-	refreshTicker      *time.Ticker
-	refreshStop        chan struct{}
+	tv                  *tview.Application
+	pages               *tview.Pages
+	layout              *ui.RootLayout
+	tree                *ui.FileTree
+	editor              *ui.EditorView
+	settings            *ui.SettingsScreen
+	router              *input.Router
+	logger              logging.Logger
+	cfg                 *config.Config
+	cfgPath             string
+	statusFlash         time.Duration
+	createFileDialog    *ui.InputDialog
+	createFolderDialog  *ui.InputDialog
+	renameDialog        *ui.InputDialog
+	deleteDialog        *ui.ConfirmDialog
+	renameTargetPath    string
+	renameTargetIsDir   bool
+	deleteTargetPath    string
+	deleteTargetIsDir   bool
+	overlayActive       bool
+	overlayPrevFocus    tview.Primitive
+	overlayPrevFocusID  input.FocusID
+	overlayPage         string
+	overlayPrevPage     string
+	refreshTicker       *time.Ticker
+	refreshStop         chan struct{}
+	treeRefreshInterval time.Duration
 }
 
 const (
@@ -56,14 +57,12 @@ const (
 	pageDelete       = "delete"
 )
 
-var treeAutoRefreshInterval = 2 * time.Second
-
 func NewApp(lg logging.Logger, cfg *config.Config, cfgPath string) (*App, error) {
 	tv := tview.NewApplication()
 	pages := tview.NewPages()
 
 	statusFlash := time.Duration(cfg.UI.StatusFlash) * time.Millisecond
-	treeAutoRefreshInterval = time.Duration(cfg.Layout.Refresh) * time.Millisecond
+	refreshInterval := time.Duration(cfg.Layout.Refresh) * time.Millisecond
 
 	// Left: file tree rooted at current working directory.
 	cwd, _ := os.Getwd()
@@ -83,16 +82,17 @@ func NewApp(lg logging.Logger, cfg *config.Config, cfgPath string) (*App, error)
 
 	r := input.NewRouter()
 	a := &App{
-		tv:          tv,
-		pages:       pages,
-		layout:      layout,
-		tree:        tree,
-		editor:      ed,
-		router:      r,
-		logger:      lg,
-		cfg:         cfg,
-		cfgPath:     cfgPath,
-		statusFlash: statusFlash,
+		tv:                  tv,
+		pages:               pages,
+		layout:              layout,
+		tree:                tree,
+		editor:              ed,
+		router:              r,
+		logger:              lg,
+		cfg:                 cfg,
+		cfgPath:             cfgPath,
+		statusFlash:         statusFlash,
+		treeRefreshInterval: refreshInterval,
 	}
 
 	a.createFileDialog = ui.NewInputDialog(" New File ", "File name", "Create")
@@ -240,6 +240,9 @@ func (a *App) applySettings(cfg *config.Config) {
 
 	a.layout.ApplyConfig(cfg)
 	a.tree.ApplyConfig(cfg)
+	a.stopTreeAutoRefresh()
+	a.treeRefreshInterval = time.Duration(cfg.Layout.Refresh) * time.Millisecond
+	a.startTreeAutoRefresh()
 }
 
 func (a *App) showSettings() {
@@ -471,13 +474,10 @@ func (a *App) manualRefreshTree() {
 }
 
 func (a *App) startTreeAutoRefresh() {
-	if treeAutoRefreshInterval == 0 {
-		return // only manual refresh
+	if a.treeRefreshInterval <= 0 || a.refreshTicker != nil {
+		return
 	}
-	if a.refreshTicker != nil {
-		return // already started
-	}
-	a.refreshTicker = time.NewTicker(treeAutoRefreshInterval)
+	a.refreshTicker = time.NewTicker(a.treeRefreshInterval)
 	a.refreshStop = make(chan struct{})
 	go func() {
 		for {
