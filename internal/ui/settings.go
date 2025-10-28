@@ -92,6 +92,29 @@ func (s *SettingsScreen) build() {
 			s.cfg.UI.ShowHidden = checked
 		})
 
+	gitEnabled := tview.NewCheckbox().
+		SetLabel("Git Indicators").
+		SetChecked(s.cfg.Git.Enabled).
+		SetChangedFunc(func(checked bool) {
+			s.cfg.Git.Enabled = checked
+		})
+
+	gitAdded := tview.NewInputField().
+		SetLabel("Git Added Icon").
+		SetText(s.cfg.Git.Icons.Added).
+		SetFieldWidth(12).
+		SetChangedFunc(func(text string) {
+			s.cfg.Git.Icons.Added = text
+		})
+
+	gitModified := tview.NewInputField().
+		SetLabel("Git Modified Icon").
+		SetText(s.cfg.Git.Icons.Modified).
+		SetFieldWidth(12).
+		SetChangedFunc(func(text string) {
+			s.cfg.Git.Icons.Modified = text
+		})
+
 	leftWidth := tview.NewInputField().
 		SetLabel("Left Width").
 		SetText(fmt.Sprintf("%d", s.cfg.Layout.LeftWidth)).
@@ -133,6 +156,9 @@ func (s *SettingsScreen) build() {
 	s.form.AddFormItem(directoryIconsInput)
 	s.form.AddFormItem(showStatus)
 	s.form.AddFormItem(showHidden)
+	s.form.AddFormItem(gitEnabled)
+	s.form.AddFormItem(gitAdded)
+	s.form.AddFormItem(gitModified)
 	s.form.AddFormItem(leftWidth)
 	s.form.AddFormItem(editorVisible)
 	s.form.AddFormItem(refresh)

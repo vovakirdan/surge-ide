@@ -78,6 +78,12 @@ func (c *Config) Validate() error {
 	if c.Layout.Refresh < 0 {
 		return fmt.Errorf("refresh must be greater or equal to 0")
 	}
+	if c.Git.Icons.Added == "" {
+		c.Git.Icons.Added = Default().Git.Icons.Added
+	}
+	if c.Git.Icons.Modified == "" {
+		c.Git.Icons.Modified = Default().Git.Icons.Modified
+	}
 	return nil
 }
 

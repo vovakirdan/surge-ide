@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"surge-ide/internal/config"
+	"surge-ide/internal/gitstatus"
 	"surge-ide/internal/input"
 	"surge-ide/internal/logging"
 	"surge-ide/internal/ui"
@@ -46,6 +47,8 @@ type App struct {
 	refreshTicker       *time.Ticker
 	refreshStop         chan struct{}
 	treeRefreshInterval time.Duration
+	gitRoot             string
+	gitEnabled          bool
 }
 
 const (
@@ -99,6 +102,17 @@ func NewApp(lg logging.Logger, cfg *config.Config, cfgPath string) (*App, error)
 	a.createFolderDialog = ui.NewInputDialog(" New Folder ", "Folder name", "Create")
 	a.renameDialog = ui.NewInputDialog(" Rename ", "New name", "Rename")
 	a.deleteDialog = ui.NewConfirmDialog(" Delete ", "Delete", "Cancel")
+
+	// Git integration setup.
+	a.tree.SetGitOptions(false, cfg.Git.Icons)
+	if cfg.Git.Enabled {
+		if root, err := gitstatus.DetectRoot(cwd); err == nil {
+			a.gitRoot = root
+			a.gitEnabled = true
+			a.tree.SetGitOptions(true, cfg.Git.Icons)
+			a.updateGitStatus()
+		}
+	}
 
 	ed.SetStatusHandler(func(msg string, d time.Duration) {
 		a.layout.SetStatusWithTimeout(msg, d)
@@ -240,6 +254,9 @@ func (a *App) applySettings(cfg *config.Config) {
 
 	a.layout.ApplyConfig(cfg)
 	a.tree.ApplyConfig(cfg)
+	a.gitEnabled = cfg.Git.Enabled && a.gitRoot != ""
+	a.tree.SetGitOptions(a.gitEnabled, cfg.Git.Icons)
+	a.updateGitStatus()
 	a.stopTreeAutoRefresh()
 	a.treeRefreshInterval = time.Duration(cfg.Layout.Refresh) * time.Millisecond
 	a.startTreeAutoRefresh()
@@ -444,14 +461,41 @@ func (a *App) createFilesystemEntry(baseDir, name string, asDir bool) (string, e
 
 	a.tree.Refresh()
 	a.tree.SelectPath(fullPath)
+	a.updateGitStatus()
 	return fullPath, nil
+}
+
+func (a *App) collectGitStatus() map[string]gitstatus.State {
+	if !a.gitEnabled || a.gitRoot == "" {
+		return nil
+	}
+	st, err := gitstatus.Collect(a.gitRoot)
+	if err != nil {
+		a.logger.WithError(err).Debug("git status failed")
+		return nil
+	}
+	return st
+}
+
+func (a *App) updateGitStatus() {
+	if !a.gitEnabled {
+		a.tree.SetGitStatus(nil)
+		return
+	}
+	if st := a.collectGitStatus(); st != nil {
+		a.tree.SetGitStatus(st)
+	}
 }
 
 func (a *App) queueTreeRefresh(status string) {
 	if a.tv == nil || a.tree == nil {
 		return
 	}
+	git := a.collectGitStatus()
 	a.tv.QueueUpdateDraw(func() {
+		if git != nil {
+			a.tree.SetGitStatus(git)
+		}
 		a.tree.Refresh()
 		if status != "" {
 			a.layout.SetStatusWithTimeout(status, a.statusFlash)
@@ -465,6 +509,9 @@ func (a *App) queueTreeRefresh(status string) {
 func (a *App) manualRefreshTree() {
 	if a.tree == nil {
 		return
+	}
+	if git := a.collectGitStatus(); git != nil {
+		a.tree.SetGitStatus(git)
 	}
 	a.tree.Refresh()
 	if a.router.Focused == input.FocusTree {
@@ -513,6 +560,7 @@ func (a *App) renameEntry(oldPath, newName string) (string, error) {
 	if filepath.Clean(newPath) == filepath.Clean(oldPath) {
 		a.tree.Refresh()
 		a.tree.SelectPath(newPath)
+		a.updateGitStatus()
 		return "", nil
 	}
 
@@ -531,6 +579,7 @@ func (a *App) renameEntry(oldPath, newName string) (string, error) {
 
 	a.tree.Refresh()
 	a.tree.SelectPath(newPath)
+	a.updateGitStatus()
 	return newPath, nil
 }
 
@@ -547,6 +596,7 @@ func (a *App) deleteEntry(path string, isDir bool) error {
 
 	a.tree.Refresh()
 	a.tree.SelectPath(filepath.Dir(path))
+	a.updateGitStatus()
 	return nil
 }
 

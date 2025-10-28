@@ -6,8 +6,10 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 
 	"surge-ide/internal/config"
+	"surge-ide/internal/gitstatus"
 	"surge-ide/internal/input"
 
 	"github.com/gdamore/tcell/v2"
@@ -39,6 +41,10 @@ type FileTree struct {
 	Style          LabelStyle
 	ShowLines      bool
 	ShowHidden     bool
+	gitEnabled     bool
+	gitIcons       config.GitIcons
+	gitStatus      map[string]gitstatus.State
+	gitMu          sync.RWMutex
 }
 
 func (ft *FileTree) ApplyOptions() {
@@ -47,20 +53,24 @@ func (ft *FileTree) ApplyOptions() {
 
 // Renders node text with icon + color, based on type/expanded state.
 func (ft *FileTree) renderNodeText(name string, fullPath string, isDir bool, expanded bool) string {
-	decorate := func(icon string) string {
-		if icon == "" {
-			return name
-		}
-		return fmt.Sprintf("%s %s", icon, name)
-	}
+	parts := make([]string, 0, 3)
+	indicator := ft.gitIndicator(fullPath)
+	parts = append(parts, indicator)
+	icon := ft.nodeIcon(isDir, expanded)
+	parts = append(parts, tview.Escape(icon))
+	parts = append(parts, tview.Escape(name))
+	return fmt.Sprintf("%s%s %s", parts[1], parts[2], parts[0])
+}
 
+func (ft *FileTree) nodeIcon(isDir bool, expanded bool) string {
 	switch {
 	case isDir && expanded:
-		return tview.Escape(decorate(ft.Icons.DirOpen))
+		return ft.Icons.DirOpen
 	case isDir:
-		return tview.Escape(decorate(ft.Icons.DirClosed))
+		return ft.Icons.DirClosed
+	default:
+		return ft.Icons.File
 	}
-	return tview.Escape(decorate(ft.Icons.File))
 }
 
 func NewFileTree(startDir string, cfg *config.Config) *FileTree {
@@ -83,6 +93,8 @@ func NewFileTree(startDir string, cfg *config.Config) *FileTree {
 		},
 		ShowLines:  true,
 		ShowHidden: cfg.UI.ShowHidden,
+		gitIcons:   cfg.Git.Icons,
+		gitStatus:  make(map[string]gitstatus.State),
 	}
 	ft.ApplyOptions()
 
@@ -383,6 +395,53 @@ func (ft *FileTree) SelectPath(path string) {
 	ft.View.SetCurrentNode(node)
 }
 
+func (ft *FileTree) SetGitOptions(enabled bool, icons config.GitIcons) {
+	ft.gitMu.Lock()
+	ft.gitEnabled = enabled
+	ft.gitIcons = icons
+	if !enabled {
+		ft.gitStatus = nil
+	}
+	ft.gitMu.Unlock()
+	ft.refreshIconsRecursive(ft.Root)
+}
+
+func (ft *FileTree) SetGitStatus(status map[string]gitstatus.State) {
+	ft.gitMu.Lock()
+	if !ft.gitEnabled || status == nil {
+		ft.gitStatus = nil
+		ft.gitMu.Unlock()
+		ft.refreshIconsRecursive(ft.Root)
+		return
+	}
+
+	newMap := make(map[string]gitstatus.State, len(status))
+	for path, st := range status {
+		newMap[filepath.Clean(path)] = st
+	}
+	ft.gitStatus = newMap
+	ft.gitMu.Unlock()
+	ft.refreshIconsRecursive(ft.Root)
+}
+
+func (ft *FileTree) gitIndicator(path string) string {
+	ft.gitMu.RLock()
+	enabled := ft.gitEnabled
+	icons := ft.gitIcons
+	status := ft.gitStatus[filepath.Clean(path)]
+	ft.gitMu.RUnlock()
+	if !enabled || status == gitstatus.StateNone {
+		return ""
+	}
+	if status&gitstatus.StateModified != 0 && icons.Modified != "" {
+		return icons.Modified
+	}
+	if status&gitstatus.StateAdded != 0 && icons.Added != "" {
+		return icons.Added
+	}
+	return ""
+}
+
 func (ft *FileTree) currentSelection() (string, bool, bool) {
 	cur := ft.View.GetCurrentNode()
 	if cur == nil {
@@ -533,6 +592,7 @@ func (ft *FileTree) ApplyConfig(cfg *config.Config) {
 	} else {
 		ft.refreshIconsRecursive(ft.Root)
 	}
+	ft.SetGitOptions(ft.gitEnabled, cfg.Git.Icons)
 }
 
 // Ensure it satisfies the interface at compile time (optional).

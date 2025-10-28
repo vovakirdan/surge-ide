@@ -22,11 +22,22 @@ type UI struct {
 	DirectoryIcons string `yaml:"directory_icons"`
 }
 
+type GitIcons struct {
+	Added    string `yaml:"added"`
+	Modified string `yaml:"modified"`
+}
+
+type Git struct {
+	Enabled bool     `yaml:"enabled"`
+	Icons   GitIcons `yaml:"icons"`
+}
+
 type Config struct {
 	Version     int         `yaml:"version"`
 	UI          UI          `yaml:"ui"`
 	Layout      Layout      `yaml:"layout"`
 	Keybindings Keybindings `yaml:"keybindings"`
+	Git         Git         `yaml:"git"`
 }
 
 // Defaults you can extend any time
@@ -51,6 +62,13 @@ func Default() *Config {
 			ToggleRight: "F2",
 			LeftGrow:    "Alt+=",
 			LeftShrink:  "Alt+-",
+		},
+		Git: Git{
+			Enabled: true,
+			Icons: GitIcons{
+				Added:    "[green]U[-]",
+				Modified: "[yellow]M[-]",
+			},
 		},
 	}
 }
