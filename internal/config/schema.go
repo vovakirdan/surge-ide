@@ -16,6 +16,7 @@ type Keybindings struct {
 type UI struct {
 	Theme          string `yaml:"theme"`
 	ShowStatus     bool   `yaml:"show_status"`
+	StatusFlash    int    `yaml:"status_flash"` // in ms
 	ShowHidden     bool   `yaml:"show_hidden"`
 	DirectoryIcons string `yaml:"directory_icons"`
 }
@@ -34,6 +35,7 @@ func Default() *Config {
 		UI: UI{
 			Theme:          "dark",
 			ShowStatus:     true,
+			StatusFlash:    1500,
 			ShowHidden:     false,
 			DirectoryIcons: "emoji",
 		},

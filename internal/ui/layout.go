@@ -1,6 +1,9 @@
 package ui
 
 import (
+	"sync"
+	"time"
+
 	"surge-ide/internal/config"
 
 	"github.com/rivo/tview"
@@ -18,15 +21,20 @@ type RootLayout struct {
 	prevLeftWidth int
 	rightOn       bool // editor visible?
 	statusOn      bool
+
+	defaultStatus string
+	statusTimer   *time.Timer
+	statusMu      sync.Mutex
+	app           *tview.Application
 }
 
 const (
-	leftWidthDefault = 32 // todo: expose via settings if needed
+	defaultStatusMsg = "[gray]Ctrl+B: Tree • Ctrl+E: Editor • Alt+-/Alt+= resize • F2 toggle editor • Ctrl+Q quit"
 )
 
 func NewRootLayout(left tview.Primitive, right tview.Primitive, leftTitle, rightTitle string, cfg *config.Config) *RootLayout {
 	status := tview.NewTextView().SetDynamicColors(true).
-		SetText("[gray]Ctrl+B: Tree • Ctrl+E: Editor • Alt+-/Alt+= resize • F2 toggle editor • Ctrl+Q quit")
+		SetText(defaultStatusMsg)
 
 	leftBox := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(left, 0, 1, true)
@@ -45,7 +53,7 @@ func NewRootLayout(left tview.Primitive, right tview.Primitive, leftTitle, right
 	}
 
 	main := tview.NewFlex().
-		AddItem(leftBox, leftWidthDefault, 0, true). // fixed width
+		AddItem(leftBox, config.LeftDefaultWidth, 0, true). // fixed width
 		AddItem(rightPane, 0, 1, false)              // grows
 
 	root := tview.NewFlex().SetDirection(tview.FlexRow).
@@ -53,10 +61,16 @@ func NewRootLayout(left tview.Primitive, right tview.Primitive, leftTitle, right
 		AddItem(status, 1, 0, false)
 
 	layout := &RootLayout{
-		Root: root, Main: main, LeftPane: leftBox,
-		RightPane: rightPane, Status: status,
-		leftWidth: leftWidthDefault, prevLeftWidth: leftWidthDefault,
-		rightOn: true, statusOn: true,
+		Root:          root,
+		Main:          main,
+		LeftPane:      leftBox,
+		RightPane:     rightPane,
+		Status:        status,
+		leftWidth:     config.LeftDefaultWidth,
+		prevLeftWidth: config.LeftDefaultWidth,
+		rightOn:       true,
+		statusOn:      true,
+		defaultStatus: defaultStatusMsg,
 	}
 
 	layout.ApplyConfig(cfg)
@@ -66,8 +80,54 @@ func NewRootLayout(left tview.Primitive, right tview.Primitive, leftTitle, right
 
 func (r *RootLayout) Primitive() tview.Primitive { return r.Root }
 
+func (r *RootLayout) SetApplication(app *tview.Application) {
+	r.statusMu.Lock()
+	defer r.statusMu.Unlock()
+	r.app = app
+}
+
 func (r *RootLayout) SetStatus(text string) {
+	r.statusMu.Lock()
+	defer r.statusMu.Unlock()
+
+	if r.statusTimer != nil {
+		r.statusTimer.Stop()
+		r.statusTimer = nil
+	}
+
+	r.defaultStatus = text
 	r.Status.SetText(text)
+}
+
+func (r *RootLayout) SetStatusWithTimeout(text string, d time.Duration) {
+	if d <= 0 {
+		r.SetStatus(text)
+		return
+	}
+
+	r.statusMu.Lock()
+	if r.statusTimer != nil {
+		r.statusTimer.Stop()
+		r.statusTimer = nil
+	}
+	r.Status.SetText(text)
+	app := r.app
+	r.statusTimer = time.AfterFunc(d, func() {
+		if app != nil {
+			app.QueueUpdateDraw(func() {
+				r.statusMu.Lock()
+				defer r.statusMu.Unlock()
+				r.Status.SetText(r.defaultStatus)
+				r.statusTimer = nil
+			})
+		} else {
+			r.statusMu.Lock()
+			r.Status.SetText(r.defaultStatus)
+			r.statusTimer = nil
+			r.statusMu.Unlock()
+		}
+	})
+	r.statusMu.Unlock()
 }
 
 func (r *RootLayout) SetLeftWidth(n int) {
@@ -96,7 +156,7 @@ func (r *RootLayout) ToggleRight() {
 		r.prevLeftWidth = r.leftWidth
 	} else {
 		if r.prevLeftWidth <= 0 {
-			r.prevLeftWidth = leftWidthDefault
+			r.prevLeftWidth = config.LeftDefaultWidth
 		}
 		r.leftWidth = r.prevLeftWidth
 	}
@@ -142,6 +202,7 @@ func (r *RootLayout) ShowStatusBar(show bool) {
 	r.statusOn = show
 	if show {
 		r.Root.AddItem(r.Status, 1, 0, false)
+		r.Status.SetText(r.defaultStatus)
 	} else {
 		r.Root.RemoveItem(r.Status)
 	}

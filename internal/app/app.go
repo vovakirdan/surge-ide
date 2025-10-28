@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"surge-ide/internal/config"
 	"surge-ide/internal/input"
@@ -32,6 +33,8 @@ func NewApp(lg logging.Logger, cfg *config.Config, cfgPath string) (*App, error)
 	tv := tview.NewApplication()
 	pages := tview.NewPages()
 
+	statusFlash := time.Duration(cfg.UI.StatusFlash) * time.Millisecond
+
 	// Left: file tree rooted at current working directory.
 	cwd, _ := os.Getwd()
 	tree := ui.NewFileTree(cwd, cfg)
@@ -46,6 +49,7 @@ func NewApp(lg logging.Logger, cfg *config.Config, cfgPath string) (*App, error)
 	ed := NewEditor()
 
 	layout := ui.NewRootLayout(wrapLeft(tree), ed.View, fmt.Sprintf(" %s ", lastFolder), " Editor ", cfg)
+	layout.SetApplication(tv)
 
 	r := input.NewRouter()
 	a := &App{
@@ -68,7 +72,7 @@ func NewApp(lg logging.Logger, cfg *config.Config, cfgPath string) (*App, error)
 
 	// Wire open from tree → (later) open buffer in editor; for now just status.
 	tree.OnOpen = func(path string, isDir bool) {
-		a.layout.SetStatus("[green]Open: " + path)
+		a.layout.SetStatusWithTimeout("[green]Open: "+path, statusFlash)
 	}
 
 	// Register local handlers.
@@ -83,14 +87,14 @@ func NewApp(lg logging.Logger, cfg *config.Config, cfgPath string) (*App, error)
 		case "focus_tree":
 			a.router.Focused = input.FocusTree
 			a.tv.SetFocus(tree.View)
-			a.layout.SetStatus("[white]Focus → Tree")
+			a.layout.SetStatusWithTimeout("[white]Focus → Tree", statusFlash)
 		case "focus_editor":
 			a.router.Focused = input.FocusEditor
 			a.tv.SetFocus(ed.View)
-			a.layout.SetStatus("[white]Focus → Editor")
+			a.layout.SetStatusWithTimeout("[white]Focus → Editor", statusFlash)
 		case "toggle_right":
 			a.layout.ToggleRight()
-			a.layout.SetStatus("[white]Toggle editor pane")
+			a.layout.SetStatusWithTimeout("[white]Toggle editor pane", statusFlash)
 		case "left_shrink":
 			a.layout.ShrinkLeft(2)
 		case "left_grow":
@@ -148,9 +152,9 @@ func (a *App) applySettings(cfg *config.Config) {
 
 	if err := config.Save(a.cfgPath, a.cfg); err != nil {
 		a.logger.WithError(err).Error("failed to save config")
-		a.layout.SetStatus("[red]Failed to save settings")
+		a.layout.SetStatusWithTimeout("[red]Failed to save settings", 4*time.Second)
 	} else {
-		a.layout.SetStatus("[green]Settings applied")
+		a.layout.SetStatusWithTimeout("[green]Settings applied", 3*time.Second)
 	}
 
 	a.layout.ApplyConfig(cfg)
@@ -176,13 +180,7 @@ func (a *App) toggleShowHidden() {
 
 	if err := config.Save(a.cfgPath, a.cfg); err != nil {
 		a.logger.WithError(err).Error("failed to save config")
-		a.layout.SetStatus("[red]Failed to save setting: show hidden")
+		a.layout.SetStatusWithTimeout("[red]Failed to save setting: show hidden", 4*time.Second)
 		return
 	}
-
-	stateLabel := "off"
-	if newState {
-		stateLabel = "on"
-	}
-	a.layout.SetStatus(fmt.Sprintf("[white]Show hidden: %s", stateLabel))
 }

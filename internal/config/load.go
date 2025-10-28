@@ -11,7 +11,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const DefaultPath = "~/.surge-ide/config.yaml"
+const (
+	DefaultPath = "~/.surge-ide/config.yaml"
+	LeftDefaultWidth = 32
+)
 
 var Themes = []string{"dark", "light"} // todo make it dynamic
 var DirectoryIcons = map[string]map[string]string{
@@ -65,6 +68,12 @@ func (c *Config) Validate() error {
 	}
 	if _, ok := DirectoryIcons[c.UI.DirectoryIcons]; !ok {
 		return fmt.Errorf("invalid directory icons: %s", c.UI.DirectoryIcons)
+	}
+	if c.UI.StatusFlash <= 0 {
+		return fmt.Errorf("status flash must be greater than 0")
+	}
+	if c.Layout.LeftWidth <= 0 {
+		return fmt.Errorf("left width must be greater than 0")
 	}
 	return nil
 }
