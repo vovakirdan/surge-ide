@@ -33,6 +33,8 @@ type FileTree struct {
 	OnOpen         func(path string, isDir bool) // called on Enter on a node
 	OnCreateFile   func(targetDir string)
 	OnCreateFolder func(targetDir string)
+	OnRename       func(path string, isDir bool)
+	OnDelete       func(path string, isDir bool)
 	Icons          IconSet
 	Style          LabelStyle
 	ShowLines      bool
@@ -210,17 +212,22 @@ func (ft *FileTree) HandleKey(ev *tcell.EventKey) bool {
 	case tcell.KeyCtrlH:
 		ft.SetShowHidden(!ft.ShowHidden)
 		return true
+	case tcell.KeyDelete:
+		return ft.handleDelete()
 	}
 
-	if ev.Key() == tcell.KeyRune && (ev.Rune() == 'n' || ev.Rune() == 'N') {
-		if ev.Rune() == 'n' {
-			if ft.handleCreateCommand(ev.Modifiers()&tcell.ModShift != 0) {
-				return true
-			}
-		} else {
-			if ft.handleCreateCommand(ev.Modifiers()&tcell.ModShift != 0) {
-				return true
-			}
+	if ev.Key() == tcell.KeyRune {
+		switch ev.Rune() {
+		case 'n':
+			return ft.handleCreateCommand(false)
+		case 'N':
+			return ft.handleCreateCommand(true)
+		case 'r', 'R':
+			return ft.handleRename()
+		case 'd', 'D':
+			return ft.handleDelete()
+		default:
+			return false
 		}
 	}
 
@@ -240,6 +247,28 @@ func (ft *FileTree) handleCreateCommand(makeDir bool) bool {
 	}
 	if ft.OnCreateFile != nil {
 		ft.OnCreateFile(targetDir)
+	}
+	return true
+}
+
+func (ft *FileTree) handleRename() bool {
+	path, isDir, ok := ft.currentSelection()
+	if !ok || ft.isRoot(path) {
+		return true
+	}
+	if ft.OnRename != nil {
+		ft.OnRename(path, isDir)
+	}
+	return true
+}
+
+func (ft *FileTree) handleDelete() bool {
+	path, isDir, ok := ft.currentSelection()
+	if !ok || ft.isRoot(path) {
+		return true
+	}
+	if ft.OnDelete != nil {
+		ft.OnDelete(path, isDir)
 	}
 	return true
 }
@@ -315,6 +344,110 @@ func (ft *FileTree) SetShowHidden(show bool) {
 // Refresh repopulates the tree while preserving the current selection.
 func (ft *FileTree) Refresh() {
 	ft.reloadPreserveSelection()
+}
+
+// SelectPath attempts to locate and focus the node for the provided path.
+func (ft *FileTree) SelectPath(path string) {
+	node := ft.expandPath(path)
+	if node == nil {
+		return
+	}
+	ft.View.SetCurrentNode(node)
+}
+
+func (ft *FileTree) currentSelection() (string, bool, bool) {
+	cur := ft.View.GetCurrentNode()
+	if cur == nil {
+		return "", false, false
+	}
+	ref := cur.GetReference()
+	path, ok := ref.(string)
+	if !ok || path == "" {
+		return "", false, false
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", false, false
+	}
+	return path, info.IsDir(), true
+}
+
+func (ft *FileTree) expandPath(path string) *tview.TreeNode {
+	if ft.Root == nil || path == "" {
+		return nil
+	}
+	rootRef, ok := ft.Root.GetReference().(string)
+	if !ok || rootRef == "" {
+		return nil
+	}
+	target := filepath.Clean(path)
+	if target == rootRef {
+		return ft.Root
+	}
+	if !strings.HasPrefix(target, rootRef) {
+		return nil
+	}
+
+	if node := ft.findNodeByReference(ft.Root, target); node != nil {
+		return node
+	}
+
+	rel, err := filepath.Rel(rootRef, target)
+	if err != nil {
+		return nil
+	}
+
+	current := ft.Root
+	curPath := rootRef
+	parts := strings.Split(rel, string(os.PathSeparator))
+	for idx, part := range parts {
+		if part == "" || part == "." {
+			continue
+		}
+		curPath = filepath.Join(curPath, part)
+		child := ft.findImmediateChild(current, curPath)
+		if child == nil {
+			ft.populate(current)
+			child = ft.findImmediateChild(current, curPath)
+			if child == nil {
+				return nil
+			}
+		}
+		if idx < len(parts)-1 {
+			if len(child.GetChildren()) == 0 {
+				ft.populate(child)
+			}
+			child.SetExpanded(true)
+		}
+		current = child
+	}
+	return current
+}
+
+func (ft *FileTree) findImmediateChild(parent *tview.TreeNode, path string) *tview.TreeNode {
+	if parent == nil {
+		return nil
+	}
+	for _, child := range parent.GetChildren() {
+		if ref := child.GetReference(); ref != nil {
+			if p, ok := ref.(string); ok && p == path {
+				return child
+			}
+		}
+	}
+	return nil
+}
+
+func (ft *FileTree) isRoot(path string) bool {
+	if ft.Root == nil {
+		return false
+	}
+	if ref := ft.Root.GetReference(); ref != nil {
+		if rootPath, ok := ref.(string); ok {
+			return filepath.Clean(rootPath) == filepath.Clean(path)
+		}
+	}
+	return false
 }
 
 func (ft *FileTree) ApplyConfig(cfg *config.Config) {

@@ -28,7 +28,6 @@ func NewInputDialog(title, fieldLabel, submitLabel string) *InputDialog {
 	input := tview.NewInputField().
 		SetLabel(fieldLabel + ": ").
 		SetAcceptanceFunc(func(text string, lastChar rune) bool {
-			// prevent direct newline input
 			return lastChar != '\n' && lastChar != '\r'
 		})
 
@@ -50,14 +49,16 @@ func NewInputDialog(title, fieldLabel, submitLabel string) *InputDialog {
 		SetTitleAlign(tview.AlignLeft)
 
 	form.SetCancelFunc(dialog.fireCancel)
-
-	input.SetDoneFunc(func(key tcell.Key) {
-		switch key {
+	form.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+		switch event.Key() {
 		case tcell.KeyEnter:
 			dialog.fireSubmit()
+			return nil
 		case tcell.KeyEsc:
 			dialog.fireCancel()
+			return nil
 		}
+		return event
 	})
 
 	dialog.grid = centeredPrimitive(form, 60, 7)
@@ -112,5 +113,61 @@ func (d *InputDialog) fireSubmit() {
 func (d *InputDialog) fireCancel() {
 	if d.onCancel != nil {
 		d.onCancel()
+	}
+}
+
+// ConfirmDialog wraps tview.Modal for reusable yes/no prompts.
+type ConfirmDialog struct {
+	modal    *tview.Modal
+	onResult func(confirm bool)
+}
+
+// NewConfirmDialog constructs a confirmation dialog with the provided labels.
+func NewConfirmDialog(title, confirmLabel, cancelLabel string) *ConfirmDialog {
+	if confirmLabel == "" {
+		confirmLabel = "OK"
+	}
+	if cancelLabel == "" {
+		cancelLabel = "Cancel"
+	}
+	modal := tview.NewModal().
+		SetText("").
+		SetBackgroundColor(tview.Styles.PrimitiveBackgroundColor).
+		AddButtons([]string{confirmLabel, cancelLabel})
+	if title != "" {
+		modal.SetTitle(title).SetBorder(true)
+	}
+
+	dialog := &ConfirmDialog{modal: modal}
+	modal.SetDoneFunc(func(buttonIndex int, buttonLabel string) {
+		switch buttonIndex {
+		case 0:
+			dialog.fireResult(true)
+		default:
+			dialog.fireResult(false)
+		}
+	})
+	return dialog
+}
+
+// Primitive returns the root primitive for page stacking.
+func (c *ConfirmDialog) Primitive() tview.Primitive { return c.modal }
+
+// FocusTarget returns the primitive to focus when the dialog is shown.
+func (c *ConfirmDialog) FocusTarget() tview.Primitive { return c.modal }
+
+// SetText updates the dialog message.
+func (c *ConfirmDialog) SetText(text string) {
+	c.modal.SetText(text)
+}
+
+// SetResultFunc registers the confirmation callback.
+func (c *ConfirmDialog) SetResultFunc(fn func(confirm bool)) {
+	c.onResult = fn
+}
+
+func (c *ConfirmDialog) fireResult(confirm bool) {
+	if c.onResult != nil {
+		c.onResult(confirm)
 	}
 }

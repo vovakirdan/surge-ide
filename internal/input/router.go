@@ -16,6 +16,7 @@ type FocusID string
 const (
 	FocusTree   FocusID = "tree"
 	FocusEditor FocusID = "editor"
+	FocusDialog FocusID = "dialog"
 )
 
 // Router separates global vs local event handling.

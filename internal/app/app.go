@@ -32,6 +32,17 @@ type App struct {
 	statusFlash        time.Duration
 	createFileDialog   *ui.InputDialog
 	createFolderDialog *ui.InputDialog
+	renameDialog       *ui.InputDialog
+	deleteDialog       *ui.ConfirmDialog
+	renameTargetPath   string
+	renameTargetIsDir  bool
+	deleteTargetPath   string
+	deleteTargetIsDir  bool
+	overlayActive      bool
+	overlayPrevFocus   tview.Primitive
+	overlayPrevFocusID input.FocusID
+	overlayPage        string
+	overlayPrevPage    string
 }
 
 const (
@@ -39,6 +50,8 @@ const (
 	pageSettings     = "settings"
 	pageCreateFile   = "create_file"
 	pageCreateFolder = "create_folder"
+	pageRename       = "rename"
+	pageDelete       = "delete"
 )
 
 func NewApp(lg logging.Logger, cfg *config.Config, cfgPath string) (*App, error) {
@@ -79,6 +92,8 @@ func NewApp(lg logging.Logger, cfg *config.Config, cfgPath string) (*App, error)
 
 	a.createFileDialog = ui.NewInputDialog(" New File ", "File name", "Create")
 	a.createFolderDialog = ui.NewInputDialog(" New Folder ", "Folder name", "Create")
+	a.renameDialog = ui.NewInputDialog(" Rename ", "New name", "Rename")
+	a.deleteDialog = ui.NewConfirmDialog(" Delete ", "Delete", "Cancel")
 
 	ed.SetStatusHandler(func(msg string, d time.Duration) {
 		a.layout.SetStatusWithTimeout(msg, d)
@@ -110,6 +125,12 @@ func NewApp(lg logging.Logger, cfg *config.Config, cfgPath string) (*App, error)
 	}
 	tree.OnCreateFolder = func(targetDir string) {
 		a.showCreateFolderDialog(targetDir)
+	}
+	tree.OnRename = func(path string, isDir bool) {
+		a.showRenameDialog(path, isDir)
+	}
+	tree.OnDelete = func(path string, isDir bool) {
+		a.showDeleteDialog(path, isDir)
 	}
 
 	// Register local handlers.
@@ -165,6 +186,8 @@ func NewApp(lg logging.Logger, cfg *config.Config, cfgPath string) (*App, error)
 	pages.AddPage(pageSettings, settings.Primitive(), true, false)
 	pages.AddPage(pageCreateFile, a.createFileDialog.Primitive(), true, false)
 	pages.AddPage(pageCreateFolder, a.createFolderDialog.Primitive(), true, false)
+	pages.AddPage(pageRename, a.renameDialog.Primitive(), true, false)
+	pages.AddPage(pageDelete, a.deleteDialog.Primitive(), true, false)
 
 	return a, nil
 }
@@ -235,87 +258,242 @@ func (a *App) toggleShowHidden() {
 func (a *App) showCreateFileDialog(baseDir string) {
 	dlg := a.createFileDialog
 	dlg.SetText("")
+	dlg.SetLabel("File name")
 	dlg.SetDoneFunc(func(name string) {
-		if err := a.createFilesystemEntry(baseDir, name, false); err != nil {
+		fullPath, err := a.createFilesystemEntry(baseDir, name, false)
+		if err != nil {
 			a.layout.SetStatusWithTimeout("[red]"+err.Error(), 4*time.Second)
 			return
 		}
-		fullPath := filepath.Join(baseDir, strings.TrimSpace(name))
 		a.layout.SetStatusWithTimeout("[green]File created: "+fullPath, a.statusFlash)
 		a.hideDialog(pageCreateFile)
 	})
 	dlg.SetCancelFunc(func() {
 		a.hideDialog(pageCreateFile)
 	})
-	a.showDialog(pageCreateFile, dlg)
+	a.showDialog(pageCreateFile, dlg.FocusTarget())
 }
 
 func (a *App) showCreateFolderDialog(baseDir string) {
 	dlg := a.createFolderDialog
 	dlg.SetText("")
+	dlg.SetLabel("Folder name")
 	dlg.SetDoneFunc(func(name string) {
-		if err := a.createFilesystemEntry(baseDir, name, true); err != nil {
+		fullPath, err := a.createFilesystemEntry(baseDir, name, true)
+		if err != nil {
 			a.layout.SetStatusWithTimeout("[red]"+err.Error(), 4*time.Second)
 			return
 		}
-		fullPath := filepath.Join(baseDir, strings.TrimSpace(name))
 		a.layout.SetStatusWithTimeout("[green]Folder created: "+fullPath, a.statusFlash)
 		a.hideDialog(pageCreateFolder)
 	})
 	dlg.SetCancelFunc(func() {
 		a.hideDialog(pageCreateFolder)
 	})
-	a.showDialog(pageCreateFolder, dlg)
+	a.showDialog(pageCreateFolder, dlg.FocusTarget())
 }
 
-func (a *App) showDialog(pageName string, dlg *ui.InputDialog) {
+func (a *App) showRenameDialog(path string, isDir bool) {
+	base := filepath.Base(path)
+	dlg := a.renameDialog
+	dlg.SetText(base)
+	dlg.SetLabel("New name")
+	a.renameTargetPath = path
+	a.renameTargetIsDir = isDir
+	dlg.SetDoneFunc(func(name string) {
+		newPath, err := a.renameEntry(a.renameTargetPath, name)
+		if err != nil {
+			a.layout.SetStatusWithTimeout("[red]"+err.Error(), 4*time.Second)
+			return
+		}
+		if newPath != "" {
+			a.layout.SetStatusWithTimeout("[green]Renamed: "+newPath, a.statusFlash)
+		} else {
+			a.layout.SetStatusWithTimeout("[yellow]Name unchanged", 3*time.Second)
+		}
+		a.hideDialog(pageRename)
+	})
+	dlg.SetCancelFunc(func() {
+		a.hideDialog(pageRename)
+	})
+	a.showDialog(pageRename, dlg.FocusTarget())
+}
+
+func (a *App) showDeleteDialog(path string, isDir bool) {
+	base := filepath.Base(path)
+	label := "file"
+	if isDir {
+		label = "folder"
+	}
+	a.deleteTargetPath = path
+	a.deleteTargetIsDir = isDir
+	a.deleteDialog.SetText(fmt.Sprintf("Delete %s %q?", label, base))
+	a.deleteDialog.SetResultFunc(func(confirm bool) {
+		if !confirm {
+			a.hideDialog(pageDelete)
+			return
+		}
+		if err := a.deleteEntry(a.deleteTargetPath, a.deleteTargetIsDir); err != nil {
+			a.layout.SetStatusWithTimeout("[red]"+err.Error(), 4*time.Second)
+			return
+		}
+		typeName := "File"
+		if a.deleteTargetIsDir {
+			typeName = "Folder"
+		}
+		a.layout.SetStatusWithTimeout(fmt.Sprintf("[green]%s deleted: %s", typeName, a.deleteTargetPath), a.statusFlash)
+		a.hideDialog(pageDelete)
+	})
+	a.showDialog(pageDelete, a.deleteDialog.FocusTarget())
+}
+
+func (a *App) showDialog(pageName string, focus tview.Primitive) {
+	a.overlayPrevFocus = a.tv.GetFocus()
+	a.overlayPrevFocusID = a.router.Focused
+	a.overlayPage = pageName
+	if front, _ := a.pages.GetFrontPage(); front != "" {
+		a.overlayPrevPage = front
+	} else {
+		a.overlayPrevPage = pageMain
+	}
+	a.overlayActive = true
+	a.router.Focused = input.FocusDialog
 	a.pages.ShowPage(pageName)
-	a.tv.SetFocus(dlg.FocusTarget())
+	a.tv.SetFocus(focus)
 }
 
 func (a *App) hideDialog(pageName string) {
 	a.pages.HidePage(pageName)
-	a.router.Focused = input.FocusTree
-	a.tv.SetFocus(a.tree.View)
+	if a.overlayActive && a.overlayPage == pageName {
+		targetFocus := a.overlayPrevFocus
+		targetFocusID := a.overlayPrevFocusID
+		if targetFocusID == "" {
+			targetFocusID = input.FocusTree
+		}
+		if targetFocus == nil {
+			switch targetFocusID {
+			case input.FocusEditor:
+				targetFocus = a.editor.FocusTarget()
+			default:
+				targetFocusID = input.FocusTree
+				targetFocus = a.tree.View
+			}
+		}
+		a.router.Focused = targetFocusID
+		a.tv.SetFocus(targetFocus)
+		a.overlayActive = false
+		a.overlayPrevFocus = nil
+		a.overlayPrevFocusID = ""
+	} else {
+		a.overlayActive = false
+		a.overlayPrevFocus = nil
+		a.overlayPrevFocusID = ""
+		a.router.Focused = input.FocusTree
+		a.tv.SetFocus(a.tree.View)
+	}
+	a.overlayPage = ""
+	switchTo := a.overlayPrevPage
+	if switchTo == "" {
+		switchTo = pageMain
+	}
+	a.pages.SwitchToPage(switchTo)
+	a.overlayPrevPage = ""
 }
 
-func (a *App) createFilesystemEntry(baseDir, name string, asDir bool) error {
-	clean := strings.TrimSpace(name)
-	if clean == "" {
-		return errors.New("name cannot be empty")
-	}
-	if clean == "." || clean == ".." {
-		return fmt.Errorf("name %q is reserved", clean)
-	}
-	if strings.ContainsRune(clean, os.PathSeparator) {
-		return fmt.Errorf("name cannot contain %q", string(os.PathSeparator))
-	}
-	if os.PathSeparator != '/' && strings.ContainsRune(clean, '/') {
-		return fmt.Errorf("name cannot contain '/'")
+func (a *App) createFilesystemEntry(baseDir, name string, asDir bool) (string, error) {
+	clean, err := a.validateEntryName(name)
+	if err != nil {
+		return "", err
 	}
 
 	fullPath := filepath.Join(baseDir, clean)
 	if info, err := os.Stat(fullPath); err == nil {
 		if info.IsDir() {
-			return fmt.Errorf("directory %q already exists", fullPath)
+			return "", fmt.Errorf("directory %q already exists", fullPath)
 		}
-		return fmt.Errorf("file %q already exists", fullPath)
+		return "", fmt.Errorf("file %q already exists", fullPath)
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
+		return "", err
 	}
 
 	if asDir {
 		if err := os.Mkdir(fullPath, 0o755); err != nil {
-			return err
+			return "", err
 		}
 	} else {
 		file, err := os.OpenFile(fullPath, os.O_CREATE|os.O_EXCL, 0o644)
 		if err != nil {
-			return err
+			return "", err
 		}
 		defer file.Close()
 	}
 
 	a.tree.Refresh()
+	a.tree.SelectPath(fullPath)
+	return fullPath, nil
+}
+
+func (a *App) renameEntry(oldPath, newName string) (string, error) {
+	clean, err := a.validateEntryName(newName)
+	if err != nil {
+		return "", err
+	}
+
+	dir := filepath.Dir(oldPath)
+	newPath := filepath.Join(dir, clean)
+	if filepath.Clean(newPath) == filepath.Clean(oldPath) {
+		a.tree.Refresh()
+		a.tree.SelectPath(newPath)
+		return "", nil
+	}
+
+	if info, err := os.Stat(newPath); err == nil {
+		if info.IsDir() {
+			return "", fmt.Errorf("directory %q already exists", newPath)
+		}
+		return "", fmt.Errorf("file %q already exists", newPath)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+
+	if err := os.Rename(oldPath, newPath); err != nil {
+		return "", err
+	}
+
+	a.tree.Refresh()
+	a.tree.SelectPath(newPath)
+	return newPath, nil
+}
+
+func (a *App) deleteEntry(path string, isDir bool) error {
+	var err error
+	if isDir {
+		err = os.RemoveAll(path)
+	} else {
+		err = os.Remove(path)
+	}
+	if err != nil {
+		return err
+	}
+
+	a.tree.Refresh()
+	a.tree.SelectPath(filepath.Dir(path))
 	return nil
+}
+
+func (a *App) validateEntryName(name string) (string, error) {
+	clean := strings.TrimSpace(name)
+	if clean == "" {
+		return "", errors.New("name cannot be empty")
+	}
+	if clean == "." || clean == ".." {
+		return "", fmt.Errorf("name %q is reserved", clean)
+	}
+	if strings.ContainsRune(clean, os.PathSeparator) {
+		return "", fmt.Errorf("name cannot contain %q", string(os.PathSeparator))
+	}
+	if os.PathSeparator != '/' && strings.ContainsRune(clean, '/') {
+		return "", fmt.Errorf("name cannot contain '/'")
+	}
+	return clean, nil
 }
